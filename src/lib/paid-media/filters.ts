@@ -98,7 +98,14 @@ export function filterClientGroups(groups: ClientGroup[], filters: ClientesFilte
   return groups.filter((group) => {
     if (filters.status && group.status !== filters.status) return false
     if (filters.operator && group.operatorName !== filters.operator) return false
-    if (filters.platform && !group.platforms.includes(filters.platform as ClientGroup['platforms'][number])) {
+    // A client without any account has no platform yet: it shows under every
+    // platform so it can be opened to add its first account (the switch always
+    // sets a platform, so hiding it would make a new client unreachable).
+    if (
+      filters.platform &&
+      group.platforms.length > 0 &&
+      !group.platforms.includes(filters.platform as ClientGroup['platforms'][number])
+    ) {
       return false
     }
     if (filters.q) {

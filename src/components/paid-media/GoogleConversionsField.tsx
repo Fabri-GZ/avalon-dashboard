@@ -179,13 +179,13 @@ function labelFor(
 ): string {
   const action = actions.find((a) => a.resourceName === resourceName)
   if (action) return defaultConversionLabel(action)
-  return saved?.labels[resourceName] ?? resourceName
+  return saved?.labels?.[resourceName] ?? resourceName
 }
 
 function draftFromSaved(saved: ConversionActionResultsConfig | null, actions: GoogleConversionAction[]): Draft {
   if (!saved) return { primary: null, label: '', labelEdited: false, secondaries: [] }
   const suggested = labelFor(saved.primaryIndicator, actions, null)
-  const label = saved.labels[saved.primaryIndicator] ?? suggested
+  const label = saved.labels?.[saved.primaryIndicator] ?? suggested
   return {
     primary: saved.primaryIndicator,
     label,
@@ -306,7 +306,7 @@ function ConversionsEditor({
             actions={actions}
             value={draft.primary}
             onChange={choosePrimary}
-            fallbackLabel={draft.primary ? saved?.labels[draft.primary] : undefined}
+            fallbackLabel={draft.primary ? saved?.labels?.[draft.primary] : undefined}
             allowNone
           />
           {!draft.primary && (
