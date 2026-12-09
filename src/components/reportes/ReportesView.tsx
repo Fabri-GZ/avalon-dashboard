@@ -27,6 +27,7 @@ import { ReportSheet } from './ReportSheet'
 import { GenerationBlocker } from './GenerationBlocker'
 import { GenerationResultModal } from './GenerationResultModal'
 import { RegenerateConfirmModal } from './RegenerateConfirmModal'
+import { MissingPrimaryConversionModal } from './MissingPrimaryConversionModal'
 import { SendReportDialog } from './SendReportDialog'
 
 const containerVariants = _container as Variants
@@ -71,6 +72,14 @@ interface PendingRegenerate {
   latestVersion: number
 }
 
+// A Google summary generation held until the user picks a primary conversion
+// or chooses traffic only (S3).
+interface PendingConversion {
+  accountId: string
+  year: number
+  month: number
+}
+
 // The drafts workflow (n8n + LLM) runs longer than the small report.
 const COMPLETE_TTL_MS = 300_000
 
@@ -93,6 +102,10 @@ export function ReportesView({
   const [regenerate, setRegenerate] = useState<PendingRegenerate | null>(null)
   const [sendAccountId, setSendAccountId] = useState<string | null>(null)
   const [platform, setPlatform] = useState<SwitchPlatform>(initialPlatform)
+  const [pendingConversion, setPendingConversion] = useState<PendingConversion | null>(null)
+  // Primaries saved from the modal in this visit, so a second Generar does not
+  // ask again before the revalidated props arrive.
+  const [savedPrimaryIds, setSavedPrimaryIds] = useState<ReadonlySet<string>>(() => new Set())
 
   // The list, the sheet picker and the switch counts follow the platform; the
   // full `accounts` list stays the lookup for job/send flows, which can refer
@@ -343,6 +356,22 @@ export function ReportesView({
     setActiveJobId(data.jobId)
   }
 
+  // Generar from the sheet (also what the row's Generar opens). A Google account
+  // without a primary conversion asks first; retries and Meta go straight on.
+  function requestGenerate(accountId: string, year: number, month: number, reportType: ReportType) {
+    const account = accounts.find((a) => a.id === accountId)
+    const needsPrimary =
+      reportType === 'summary' &&
+      account?.platform === 'google' &&
+      !account.hasPrimaryConversion &&
+      !savedPrimaryIds.has(accountId)
+    if (needsPrimary && !activeJobId) {
+      setPendingConversion({ accountId, year, month })
+      return
+    }
+    handleGenerate(accountId, year, month, reportType)
+  }
+
   // Everything the send modal shows, derived from the loaded history. Null when
   // the account has nothing sendable (e.g. state changed under an open menu).
   const sendTarget = useMemo(() => {
@@ -431,7 +460,7 @@ export function ReportesView({
         <ReportSheet
           accounts={platformAccounts}
           defaultAccountId={preselect}
-          onGenerate={handleGenerate}
+          onGenerate={requestGenerate}
           onClose={() => setSheetOpen(false)}
         />
       )}
@@ -453,6 +482,24 @@ export function ReportesView({
             handleGenerate(regenerate.accountId, regenerate.year, regenerate.month, 'complete', true)
           }}
           onCancel={() => setRegenerate(null)}
+        />
+      )}
+
+      {pendingConversion && (
+        <MissingPrimaryConversionModal
+          accountId={pendingConversion.accountId}
+          accountName={accounts.find((a) => a.id === pendingConversion.accountId)?.name ?? pendingConversion.accountId}
+          onTrafficOnly={() => {
+            setPendingConversion(null)
+            handleGenerate(pendingConversion.accountId, pendingConversion.year, pendingConversion.month)
+          }}
+          onSavedAndGenerate={() => {
+            const { accountId, year, month } = pendingConversion
+            setSavedPrimaryIds((prev) => new Set(prev).add(accountId))
+            setPendingConversion(null)
+            handleGenerate(accountId, year, month)
+          }}
+          onCancel={() => setPendingConversion(null)}
         />
       )}
 

@@ -6,6 +6,8 @@ import type { Currency, Platform } from '@/lib/paid-media/types'
 import { normalizePersonName } from '@/lib/paid-media/names'
 import { normalizeWebsiteUrl } from '@/lib/paid-media/url'
 import { normalizeRecipients } from '@/lib/paid-media/emails'
+import { parseConversionConfig } from '@/lib/paid-media/conversions'
+import type { ConversionActionResultsConfig } from '@/lib/reportes/types'
 
 // Server Actions + RLS (D3), following `crm-actions.ts` exactly. Never the
 // `src/app/admin/create-client/` pattern (fetch → API route →
@@ -93,6 +95,10 @@ export interface AccountInput {
   // workflow lo detecte solo. Vocabulario cerrado: ver
   // `PRIMARY_OBJECTIVE_OPTIONS` en `@/lib/paid-media/types`.
   primary_action_type: string | null
+  // Google only, update only. Omitted (undefined) leaves the stored config
+  // untouched, so a sheet whose conversions list failed to load never wipes it.
+  // `null` clears it (report goes out with traffic only). Ignored for Meta.
+  results_config?: ConversionActionResultsConfig | null
 }
 
 function mapPostgresError(code: string | undefined): ActionError {
@@ -165,7 +171,10 @@ export async function createAccountAction(input: AccountInput): Promise<ActionRe
     return { success: false, error: 'client_trashed' }
   }
 
-  const { error } = await supabase.from('ad_accounts').insert({ ...input, id })
+  // Conversions are picked after the account exists (the listing needs its id).
+  const { results_config: _ignored, ...row } = input
+  void _ignored
+  const { error } = await supabase.from('ad_accounts').insert({ ...row, id })
 
   if (error) {
     const mappedError = mapPostgresError(error.code)
@@ -209,7 +218,22 @@ export async function updateAccountAction(
     return { success: false, error: 'client_trashed' }
   }
 
-  const { error } = await supabase.from('ad_accounts').update(input).eq('id', id)
+  const { results_config: rawConfig, ...row } = input
+  let resultsConfig: { results_config: ConversionActionResultsConfig | null } | undefined
+  if (rawConfig !== undefined && input.platform === 'google') {
+    if (rawConfig === null) {
+      resultsConfig = { results_config: null }
+    } else {
+      const parsed = parseConversionConfig(rawConfig, id)
+      if (!parsed.ok) return { success: false, error: 'invalid_value' }
+      resultsConfig = { results_config: parsed.value }
+    }
+  }
+
+  const { error } = await supabase
+    .from('ad_accounts')
+    .update({ ...row, ...resultsConfig })
+    .eq('id', id)
 
   if (error) return { success: false, error: mapPostgresError(error.code) }
 

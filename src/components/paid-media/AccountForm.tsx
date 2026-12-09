@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { ClientPicker } from './ClientPicker'
 import { ConfirmDeleteModal } from './ConfirmDeleteModal'
+import { GoogleConversionsField } from './GoogleConversionsField'
 import { ToastCard, TOAST_CARD_OPTIONS } from './ToastCard'
 import {
   createAccountAction,
@@ -20,6 +21,7 @@ import {
 } from '@/app/actions/paid-media-actions'
 import { formatThousandsInput, parseBudgetInput } from '@/lib/paid-media/format'
 import type { AccountsWithReports } from '@/lib/paid-media/reports-presence'
+import type { ConversionActionResultsConfig } from '@/lib/reportes/types'
 import { PLATFORM_LABEL, PRIMARY_OBJECTIVE_OPTIONS, type AdAccountRow, type ClientOption, type Currency, type FundingMethodOption, type ManagementStatus, type Platform } from '@/lib/paid-media/types'
 
 const UNSET = '__sin_definir__'
@@ -129,6 +131,9 @@ export function AccountForm({
   const [budgetInput, setBudgetInput] = useState(initialBudgetInput(account))
   const [currency, setCurrency] = useState<Currency>(account?.currency ?? 'ARS')
   const [primaryActionType, setPrimaryActionType] = useState(account?.primary_action_type ?? '')
+  // Google conversions (S5). `undefined` = untouched: the save leaves the stored
+  // config alone, so a failed listing never wipes it.
+  const [resultsConfig, setResultsConfig] = useState<ConversionActionResultsConfig | null | undefined>(undefined)
 
   const [error, setError] = useState<ActionError | null>(null)
   const [pending, startTransition] = useTransition()
@@ -224,6 +229,7 @@ export function AccountForm({
       monthly_budget_note,
       currency,
       primary_action_type: primaryActionType || null,
+      ...(platform === 'google' && resultsConfig !== undefined && { results_config: resultsConfig }),
     }
 
     startTransition(async () => {
@@ -495,33 +501,44 @@ export function AccountForm({
           />
         </div>
 
-        <div>
-          <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Objetivo principal
-          </label>
-          <Select
-            value={primaryActionType || UNSET}
-            onValueChange={(v) => setPrimaryActionType(v === UNSET ? '' : v)}
-          >
-            <SelectTrigger className="h-10 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className={SELECT_CONTENT_CLASS}>
-              <SelectItem value={UNSET} className="focus:bg-secondary transition-colors ease-in duration-75">
-                Detectar automáticamente
-              </SelectItem>
-              {PRIMARY_OBJECTIVE_OPTIONS.map((o) => (
-                <SelectItem key={o.key} value={o.key} className="focus:bg-secondary transition-colors ease-in duration-75">
-                  {o.label}
+        {/* Meta: objective picked by hand or detected. Google uses its
+            conversion actions instead, below the grid. */}
+        {platform !== 'google' && (
+          <div>
+            <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Objetivo principal
+            </label>
+            <Select
+              value={primaryActionType || UNSET}
+              onValueChange={(v) => setPrimaryActionType(v === UNSET ? '' : v)}
+            >
+              <SelectTrigger className="h-10 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className={SELECT_CONTENT_CLASS}>
+                <SelectItem value={UNSET} className="focus:bg-secondary transition-colors ease-in duration-75">
+                  Detectar automáticamente
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Fija la conversión que mide el reporte. Sin elegir, se deduce de las campañas.
-          </p>
-        </div>
+                {PRIMARY_OBJECTIVE_OPTIONS.map((o) => (
+                  <SelectItem key={o.key} value={o.key} className="focus:bg-secondary transition-colors ease-in duration-75">
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Fija la conversión que mide el reporte. Sin elegir, se deduce de las campañas.
+            </p>
+          </div>
+        )}
       </div>
+
+      {platform === 'google' && (
+        <GoogleConversionsField
+          accountId={mode === 'edit' && account?.platform === 'google' ? account.id : null}
+          onChange={setResultsConfig}
+        />
+      )}
 
       <div>
         <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">

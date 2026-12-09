@@ -12,6 +12,7 @@ import { ConfirmDeleteModal } from './ConfirmDeleteModal'
 import { ToastCard, TOAST_CARD_OPTIONS } from './ToastCard'
 import { trashClientAction } from '@/app/actions/paid-media-actions'
 import { formatBudget } from '@/lib/paid-media/format'
+import { PlatformLogo } from '@/components/ui/platform-logo'
 import { normalizePersonName } from '@/lib/paid-media/names'
 import { isHttpUrl } from '@/lib/paid-media/url'
 import type { AccountsWithReports } from '@/lib/paid-media/reports-presence'
@@ -399,10 +400,15 @@ export function ClientDetailSheet({
                     />
                     <div className="pointer-events-none flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">{account.name}</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">
-                          {PLATFORM_LABEL[account.platform]}
-                          {statusLabel(account.management_status) ? ` · ${statusLabel(account.management_status)}` : ''}
+                        {/* Same client often has one account per platform with the
+                            same name (Friar / Friar): the logo is what tells them apart. */}
+                        <p className="truncate text-[15px] font-semibold text-foreground">{account.name}</p>
+                        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <PlatformLogo platform={account.platform} className="size-4" />
+                          <span>
+                            {PLATFORM_LABEL[account.platform]}
+                            {statusLabel(account.management_status) ? ` · ${statusLabel(account.management_status)}` : ''}
+                          </span>
                         </p>
                       </div>
                       <span

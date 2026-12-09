@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import { createClient } from '@/app/utils/supabase/server'
 import { ReportesView } from '@/components/reportes/ReportesView'
 import { PLATFORM_COOKIE, resolvePlatform } from '@/lib/paid-media/platform'
+import { hasPrimaryConversion } from '@/lib/paid-media/conversions'
 import type { ClientRecipients, Report } from '@/lib/reportes/types'
 
 // Server Component: el guard de ruta lo hace el middleware (ROUTE_SECTION_MAP →
@@ -22,7 +23,7 @@ export default async function ReportesPage({ searchParams }: PageProps) {
   const [accountsRes, historyRes, recipientsRes] = await Promise.all([
     supabase
       .from('ad_accounts')
-      .select('id, name, business_name, platform, client_id, client_name')
+      .select('id, name, business_name, platform, client_id, client_name, results_config')
       .is('deleted_at', null)
       .order('name'),
     supabase
@@ -59,7 +60,12 @@ export default async function ReportesPage({ searchParams }: PageProps) {
 
   return (
     <ReportesView
-      accounts={accountsRes.data ?? []}
+      // Only the boolean reaches the client: Generar asks for a primary
+      // conversion on Google accounts without one (S3).
+      accounts={(accountsRes.data ?? []).map(({ results_config, ...a }) => ({
+        ...a,
+        hasPrimaryConversion: hasPrimaryConversion(results_config),
+      }))}
       initialHistory={(historyRes.data ?? []) as unknown as Report[]}
       recipients={recipients}
       recipientsError={Boolean(recipientsRes.error)}
