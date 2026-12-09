@@ -61,7 +61,8 @@ const ERROR_MESSAGES: Record<ActionError, { field?: 'id' | 'management_status' |
   duplicate_client: { field: 'client', message: 'Ya existe un cliente con ese nombre.' },
   invalid_account_id: {
     field: 'id',
-    message: 'El ID de una cuenta de Meta son solo números (se guarda con el prefijo act_).',
+    message:
+      'El ID no es válido. En Meta son solo números (se guarda con el prefijo act_). En Google son 10 números, por ejemplo 150-494-0627.',
   },
   db_error: { message: 'Ocurrió un error inesperado. Probá de nuevo.' },
 }

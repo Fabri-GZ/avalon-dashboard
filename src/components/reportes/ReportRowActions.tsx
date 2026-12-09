@@ -4,11 +4,12 @@ import { LuLoader, LuPlus, LuRotateCw } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
 import type { AccountRow, Platform, Report } from '@/lib/reportes/types'
 import { periodLabel } from '@/lib/reportes/format'
+import { isReportPlatform } from '@/lib/reportes/webhooks'
 import { ReportRowMenu } from './ReportRowMenu'
 
-// Mismo mensaje que ReportSheet: el pipeline de n8n solo sabe leer insights de
-// Meta hoy, así que no hay generación posible para google/tiktok todavía.
-const NON_META_REASON = 'El pipeline de reportes solo soporta cuentas de Meta por ahora'
+// Mismo mensaje que ReportSheet: n8n tiene pipeline para Meta y Google, así que
+// tiktok/linkedin todavía no pueden generar.
+const NO_PIPELINE_REASON = 'El pipeline de reportes solo soporta cuentas de Meta y Google por ahora'
 
 interface Props extends Pick<AccountRow, 'latestComplete' | 'latestDoneRender'> {
   latest: Report | null
@@ -114,9 +115,9 @@ function Primary({
   // guard runs before the status branches anyway: the API rejects these
   // regardless, and a disabled button that explains why is cheaper than
   // letting the click reach the server just to bounce.
-  if (platform !== 'meta') {
+  if (!isReportPlatform(platform)) {
     return (
-      <Button size="sm" variant="outline" className={className} disabled title={NON_META_REASON}>
+      <Button size="sm" variant="outline" className={className} disabled title={NO_PIPELINE_REASON}>
         <LuPlus /> Generar
       </Button>
     )

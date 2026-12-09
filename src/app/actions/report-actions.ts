@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/app/utils/supabase/admin'
 import { requireReportsAccess } from '@/lib/reportes/auth'
 import { postToN8n } from '@/lib/reportes/dispatch'
 import { periodLabel } from '@/lib/reportes/format'
+import { isReportPlatform, reportWebhook } from '@/lib/reportes/webhooks'
 import type {
   EnqueueErrorCode,
   RenderWebhookPayload,
@@ -90,14 +91,9 @@ export async function renderReportAction(reportId: string): Promise<RenderReport
   const access = await requireReportsAccess()
   if (access.ok === false) return renderFail('unauthorized', access.error)
 
-  const webhookUrl = process.env.N8N_REPORTES_RENDER_WEBHOOK_URL
-  if (!webhookUrl) {
-    return renderFail('not_configured', 'Reportes no configurado (falta N8N_REPORTES_RENDER_WEBHOOK_URL)')
-  }
-
   const { data: report, error: reportErr } = await access.supabase
     .from('reports')
-    .select('id, report_type, status')
+    .select('id, report_type, status, account_id')
     .eq('id', reportId)
     .maybeSingle()
   if (reportErr) {
@@ -107,6 +103,25 @@ export async function renderReportAction(reportId: string): Promise<RenderReport
   if (!report) return renderFail('not_found', 'No se encontró el reporte')
   if (report.report_type !== 'complete' || report.status !== 'draft_ready') {
     return renderFail('not_ready', 'El borrador no está listo para generar el reporte final')
+  }
+
+  // The render workflow depends on the account's platform (Meta and Google
+  // have separate n8n workflows with the same contract).
+  const { data: account, error: accountErr } = await access.supabase
+    .from('ad_accounts')
+    .select('platform')
+    .eq('id', report.account_id)
+    .maybeSingle()
+  if (accountErr) {
+    console.error('[report-actions] renderReport account error:', accountErr)
+    return renderFail('db_error', 'No se pudo leer la cuenta del reporte')
+  }
+  if (!account || !isReportPlatform(account.platform)) {
+    return renderFail('invalid_value', 'La cuenta del reporte no tiene un pipeline de reportes')
+  }
+  const { url: webhookUrl, envName } = reportWebhook('render', account.platform)
+  if (!webhookUrl) {
+    return renderFail('not_configured', `Reportes no configurado (falta ${envName})`)
   }
 
   const { data: texts, error: textsErr } = await access.supabase

@@ -20,7 +20,7 @@ export type ActionError =
   | 'not_found' // zero-row write (RLS denial or stale state, no Postgres error) or P0002 from an RPC
   | 'client_trashed' // linking/restoring an account whose client is in the papelera
   | 'duplicate_client' // 23505 on create/update client (global unique name, trashed clients keep theirs)
-  | 'invalid_account_id' // Meta ids must be `act_` + digits (defense in depth with the DB CHECK)
+  | 'invalid_account_id' // Meta: `act_` + digits (defense in depth with the DB CHECK). Google: 10 digits
   | 'db_error'
 
 export interface ExistingAccountInfo {
@@ -118,9 +118,15 @@ type Supabase = Awaited<ReturnType<typeof createClient>>
 // Meta ids are `act_` + digits (DB CHECK `ad_accounts_meta_id_format`). The form
 // already composes it, but the action re-validates so a hand-built call cannot
 // reach the CHECK. Accepts a bare digit string or `act_<digits>`; anything else
-// is rejected, never "fixed". Other platforms keep the trimmed text.
+// is rejected, never "fixed". Google customer ids are 10 digits, often typed
+// as `123-456-7890`: the dashes and spaces are dropped because n8n and the
+// Google Ads API expect the bare digits. Other platforms keep the trimmed text.
 function normalizeAccountId(platform: Platform, raw: string): string | null {
   const id = raw.trim()
+  if (platform === 'google') {
+    const digits = id.replace(/[\s-]/g, '')
+    return /^[0-9]{10}$/.test(digits) ? digits : null
+  }
   if (platform !== 'meta') return id || null
   const match = /^(?:act_)?([0-9]+)$/i.exec(id)
   return match ? `act_${match[1]}` : null
