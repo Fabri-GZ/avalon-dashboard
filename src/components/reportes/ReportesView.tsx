@@ -14,9 +14,11 @@ import type {
   AccountRow,
   ClientRecipients,
   Report,
+  ReportClientGroup,
   ReportFilter,
   ReportType,
 } from '@/lib/reportes/types'
+import { countByPlatform, type SwitchPlatform } from '@/lib/paid-media/platform'
 import { periodLabel } from '@/lib/reportes/format'
 import { buildSendContext, doneRenders } from '@/lib/reportes/renders'
 import { ReportesTopbar } from './ReportesTopbar'
@@ -43,7 +45,12 @@ interface Props {
   recipients: Record<string, ClientRecipients>
   /** The recipients query failed: sending is blocked instead of showing "sin mail". */
   recipientsError?: boolean
+  /** PlatformSwitch choice resolved server-side (URL param, then cookie, then Meta). */
+  initialPlatform: SwitchPlatform
 }
+
+// Label of the group for accounts without a client; always rendered last.
+const NO_CLIENT_LABEL = 'Sin cliente'
 
 /**
  * El resultado terminal de una generación, que es lo único que el modal
@@ -67,7 +74,13 @@ interface PendingRegenerate {
 // The drafts workflow (n8n + LLM) runs longer than the small report.
 const COMPLETE_TTL_MS = 300_000
 
-export function ReportesView({ accounts, initialHistory, recipients, recipientsError = false }: Props) {
+export function ReportesView({
+  accounts,
+  initialHistory,
+  recipients,
+  recipientsError = false,
+  initialPlatform,
+}: Props) {
   const reducedMotion = useReducedMotion()
   const router = useRouter()
   const [reports, setReports] = useState<Report[]>(initialHistory)
@@ -79,6 +92,24 @@ export function ReportesView({ accounts, initialHistory, recipients, recipientsE
   const [preselect, setPreselect] = useState<string | null>(null)
   const [regenerate, setRegenerate] = useState<PendingRegenerate | null>(null)
   const [sendAccountId, setSendAccountId] = useState<string | null>(null)
+  const [platform, setPlatform] = useState<SwitchPlatform>(initialPlatform)
+
+  // The list, the sheet picker and the switch counts follow the platform; the
+  // full `accounts` list stays the lookup for job/send flows, which can refer
+  // to any account (e.g. a job polled after switching platforms).
+  const platformAccounts = useMemo(() => accounts.filter((a) => a.platform === platform), [accounts, platform])
+  const platformCounts = useMemo(() => countByPlatform(accounts), [accounts])
+
+  // Every account is already loaded, so switching filters in memory and only
+  // mirrors the choice in `?platform=` (the cookie is written by the switch).
+  // `history.replaceState` keeps the URL shareable without a server round trip
+  // or a new history entry; Next syncs it with `useSearchParams`.
+  function changePlatform(next: SwitchPlatform) {
+    setPlatform(next)
+    const url = new URL(window.location.href)
+    url.searchParams.set('platform', next)
+    window.history.replaceState(null, '', url)
+  }
 
   const upsertLocal = (r: Report) =>
     setReports((prev) => {
@@ -206,7 +237,7 @@ export function ReportesView({ accounts, initialHistory, recipients, recipientsE
 
   const rows: AccountRow[] = useMemo(() => {
     const q = norm(search)
-    return accounts
+    return platformAccounts
       .map((account) => ({
         account,
         latest: latestByAccount.get(account.id) ?? null,
@@ -222,7 +253,34 @@ export function ReportesView({ accounts, initialHistory, recipients, recipientsE
         if (filter === 'proceso') return latest?.status === 'pending' || latest?.status === 'running'
         return true
       })
-  }, [accounts, latestByAccount, lastDoneByAccount, completeByAccount, search, filter])
+  }, [platformAccounts, latestByAccount, lastDoneByAccount, completeByAccount, search, filter])
+
+  // One folder per client. The name comes from the client record (loaded with
+  // the recipients) and falls back to the account's legacy `client_name`.
+  // Accounts without a client close the list under "Sin cliente".
+  const groups: ReportClientGroup[] = useMemo(() => {
+    const byClient = new Map<string, ReportClientGroup>()
+    const noClient: ReportClientGroup = { key: '', name: NO_CLIENT_LABEL, rows: [] }
+    for (const row of rows) {
+      const clientId = row.account.client_id
+      if (!clientId) {
+        noClient.rows.push(row)
+        continue
+      }
+      let group = byClient.get(clientId)
+      if (!group) {
+        group = {
+          key: clientId,
+          name: recipients[clientId]?.name ?? row.account.client_name ?? 'Cliente sin nombre',
+          rows: [],
+        }
+        byClient.set(clientId, group)
+      }
+      group.rows.push(row)
+    }
+    const sorted = [...byClient.values()].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    return noClient.rows.length > 0 ? [...sorted, noClient] : sorted
+  }, [rows, recipients])
 
   // Un solo job a la vez en toda la sección: el bloqueo real vive en la DB, así
   // que mientras uno corre no hay ningún trigger de generar/reintentar que
@@ -352,12 +410,15 @@ export function ReportesView({ accounts, initialHistory, recipients, recipientsE
         onSearchChange={setSearch}
         filter={filter}
         onFilterChange={setFilter}
+        platform={platform}
+        platformCounts={platformCounts}
+        onPlatformChange={changePlatform}
         total={rows.length}
       />
 
       <motion.div variants={reducedMotion ? undefined : cardVariants}>
         <ReportHistory
-          rows={rows}
+          groups={groups}
           busy={busy}
           onNew={() => openSheet(null)}
           onGenerateFor={(id) => openSheet(id)}
@@ -368,7 +429,7 @@ export function ReportesView({ accounts, initialHistory, recipients, recipientsE
 
       {sheetOpen && (
         <ReportSheet
-          accounts={accounts}
+          accounts={platformAccounts}
           defaultAccountId={preselect}
           onGenerate={handleGenerate}
           onClose={() => setSheetOpen(false)}

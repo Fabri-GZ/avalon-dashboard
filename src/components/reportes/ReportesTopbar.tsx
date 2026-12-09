@@ -6,6 +6,8 @@ import { motion } from 'framer-motion'
 import { LuSearch as Search } from 'react-icons/lu'
 import { SHORTCUT_HINT_CLASS, useSearchShortcut } from '@/hooks/useSearchShortcut'
 import type { ReportFilter } from '@/lib/reportes/types'
+import { PlatformSwitch } from '@/components/paid-media/PlatformSwitch'
+import type { PlatformCounts, SwitchPlatform } from '@/lib/paid-media/platform'
 
 const HEADER_SLOT_ID = 'dashboard-header-slot'
 
@@ -21,10 +23,22 @@ interface Props {
   onSearchChange: (s: string) => void
   filter: ReportFilter
   onFilterChange: (f: ReportFilter) => void
+  platform: SwitchPlatform
+  platformCounts: PlatformCounts
+  onPlatformChange: (p: SwitchPlatform) => void
   total: number
 }
 
-function Controls({ search, onSearchChange, filter, onFilterChange, total }: Props) {
+function Controls({
+  search,
+  onSearchChange,
+  filter,
+  onFilterChange,
+  platform,
+  platformCounts,
+  onPlatformChange,
+  total,
+}: Props) {
   const [local, setLocal] = useState(search)
   const { inputRef, shortcutHint } = useSearchShortcut()
 
@@ -37,6 +51,9 @@ function Controls({ search, onSearchChange, filter, onFilterChange, total }: Pro
 
   return (
     <div className="flex items-center gap-2 sm:gap-3">
+      {/* Plataforma, compartida con Clientes (cookie `pm_platform`). */}
+      <PlatformSwitch value={platform} counts={platformCounts} onChange={onPlatformChange} />
+
       {/* Search */}
       <div className="relative w-40 sm:w-44 lg:w-60">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

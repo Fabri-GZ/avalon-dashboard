@@ -11,10 +11,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { ClientesFilters } from '@/lib/paid-media/filters'
-import { PLATFORM_LABEL, type ManagementStatus, type Platform } from '@/lib/paid-media/types'
+import type { ManagementStatus } from '@/lib/paid-media/types'
 
-// Único lugar donde se configuran las tres dimensiones discretas (estado,
-// plataforma, operador), en desktop y en mobile. Antes desktop tenía tres
+// Único lugar donde se configuran estado y operador, en desktop y en mobile.
+// La plataforma salió de acá: es el PlatformSwitch de la cabecera. Antes desktop tenía tres
 // `Select` sueltos más un botón "Aplicar" en la cabecera y mobile este sheet;
 // ahora los dos entran por el botón "Filtrar" de `ClientesTopbar`. El buscador
 // NO vive acá: es una interacción continua (debounce + push al tipear), no una
@@ -104,17 +104,6 @@ export function ClientesFilterSheet({ draft, statuses, operators, onApply, onClo
               placeholder="Todos los estados"
               onChange={(v) => setLocal((prev) => ({ ...prev, status: v }))}
               options={statuses.map((s) => ({ value: s.key, label: s.label }))}
-            />
-
-            <FilterField
-              label="Plataforma"
-              value={local.platform}
-              placeholder="Todas las plataformas"
-              onChange={(v) => setLocal((prev) => ({ ...prev, platform: v }))}
-              options={(Object.keys(PLATFORM_LABEL) as Platform[]).map((p) => ({
-                value: p,
-                label: PLATFORM_LABEL[p],
-              }))}
             />
 
             <FilterField

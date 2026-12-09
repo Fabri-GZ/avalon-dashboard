@@ -1,8 +1,10 @@
+import { cookies } from 'next/headers'
 import { createClient } from '@/app/utils/supabase/server'
 import { ClientesView } from '@/components/paid-media/ClientesView'
 import { filterClientGroups, filterUnassignedAccounts, parseFilters } from '@/lib/paid-media/filters'
 import { groupByClient } from '@/lib/paid-media/group'
 import { distinctPersonNames, normalizePersonName } from '@/lib/paid-media/names'
+import { PLATFORM_COOKIE, countByPlatform, resolvePlatform } from '@/lib/paid-media/platform'
 import { fetchAccountsWithReports } from '@/lib/paid-media/reports-presence'
 import type {
   AdAccountRow,
@@ -10,7 +12,6 @@ import type {
   FundingMethodOption,
   ManagementStatus,
   PaidMediaClientRow,
-  Platform,
 } from '@/lib/paid-media/types'
 
 // Server Component: el guard de ruta lo hace el middleware (ROUTE_SECTION_MAP
@@ -20,15 +21,13 @@ import type {
 // escribe esa columna todavía (soft delete llega en la slice d) — es el seam
 // que evita reescribir todas las queries de lectura más adelante.
 
-const PLATFORM_VALUES: Platform[] = ['meta', 'google', 'tiktok', 'linkedin']
-
 interface PageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>
 }
 
 export default async function PaidMediaClientesPage({ searchParams }: PageProps) {
   const supabase = await createClient()
-  const filters = parseFilters(await searchParams)
+  const [filters, cookieStore] = await Promise.all([searchParams.then(parseFilters), cookies()])
 
   const [statusesRes, clientStatusesRes, fundingMethodsRes, clientsRes, accountsRes, trashCountRes, accountsWithReports] =
     await Promise.all([
@@ -71,14 +70,15 @@ export default async function PaidMediaClientesPage({ searchParams }: PageProps)
   const statusKeys = new Set(clientStatuses.map((s) => s.key))
 
   // Threat Matrix: untrusted URL params. Nothing reaches a query builder any
-  // more (filtering is pure JS), but an unknown `status`/`platform` is still
-  // dropped — whitelist-validated against the loaded client status keys / the
-  // `Platform` union — so a stale or hand-edited URL means "todos", not an
-  // empty list.
+  // more (filtering is pure JS), but an unknown `status` is still dropped
+  // (whitelist-validated against the loaded client status keys) so a stale or
+  // hand-edited URL means "todos", not an empty list. `platform` is the
+  // PlatformSwitch choice: `?platform=` wins, then the `pm_platform` cookie,
+  // then Meta; `resolvePlatform` whitelists both to meta/google.
   const safeFilters = {
     ...filters,
     status: statusKeys.has(filters.status) ? filters.status : '',
-    platform: (PLATFORM_VALUES as string[]).includes(filters.platform) ? filters.platform : '',
+    platform: resolvePlatform(filters.platform, cookieStore.get(PLATFORM_COOKIE)?.value),
   }
 
   // PostgREST returns the to-one embed as an object; the array branch only
@@ -126,6 +126,7 @@ export default async function PaidMediaClientesPage({ searchParams }: PageProps)
         .map((c) => ({ id: c.id, name: c.company_name }))
         .sort((a, b) => a.name.localeCompare(b.name))}
       filters={safeFilters}
+      platformCounts={countByPlatform(accounts)}
       trashCount={trashCountRes.count ?? 0}
       accountsWithReports={accountsWithReports}
     />

@@ -1,18 +1,28 @@
+import { cookies } from 'next/headers'
 import { createClient } from '@/app/utils/supabase/server'
 import { ReportesView } from '@/components/reportes/ReportesView'
+import { PLATFORM_COOKIE, resolvePlatform } from '@/lib/paid-media/platform'
 import type { ClientRecipients, Report } from '@/lib/reportes/types'
 
 // Server Component: el guard de ruta lo hace el middleware (ROUTE_SECTION_MAP →
 // REPORTES). Acá cargamos las cuentas (picker) y el historial; RLS deja ver
 // ad_accounts, reports (con sus renders/deliveries embebidos) y client_paid_media
 // al rol paid_media (+ admin).
-export default async function ReportesPage() {
-  const supabase = await createClient()
+interface PageProps {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>
+}
+
+export default async function ReportesPage({ searchParams }: PageProps) {
+  const [supabase, params, cookieStore] = await Promise.all([createClient(), searchParams, cookies()])
+  // PlatformSwitch: `?platform=` wins, then the `pm_platform` cookie, then
+  // Meta. Both are whitelisted to meta/google by `resolvePlatform`.
+  const rawPlatform = Array.isArray(params.platform) ? params.platform[0] : params.platform
+  const platform = resolvePlatform(rawPlatform, cookieStore.get(PLATFORM_COOKIE)?.value)
 
   const [accountsRes, historyRes, recipientsRes] = await Promise.all([
     supabase
       .from('ad_accounts')
-      .select('id, name, business_name, platform, client_id')
+      .select('id, name, business_name, platform, client_id, client_name')
       .is('deleted_at', null)
       .order('name'),
     supabase
@@ -53,6 +63,7 @@ export default async function ReportesPage() {
       initialHistory={(historyRes.data ?? []) as unknown as Report[]}
       recipients={recipients}
       recipientsError={Boolean(recipientsRes.error)}
+      initialPlatform={platform}
     />
   )
 }

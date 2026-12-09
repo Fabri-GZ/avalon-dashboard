@@ -236,6 +236,7 @@ export interface AccountOption {
   business_name?: string | null;
   platform: Platform;
   client_id: string | null; // complete reports need a client (recipients live there)
+  client_name?: string | null; // legacy free-text name, fallback label for the client group
 }
 
 // Filtro de estado del topbar.
@@ -258,4 +259,12 @@ export interface AccountRow {
   /** Most recent finished render of any complete version, with its version.
    *  Drives "Ver reporte final" and "Enviar al cliente". */
   latestDoneRender: { report: Report; render: ReportRenderSummary } | null;
+}
+
+// Grupo del historial: una "carpeta" por cliente con sus cuentas. Las cuentas
+// sin `client_id` van juntas en un grupo "Sin cliente" al final.
+export interface ReportClientGroup {
+  key: string; // client_id, or '' for the "Sin cliente" group
+  name: string;
+  rows: AccountRow[];
 }
