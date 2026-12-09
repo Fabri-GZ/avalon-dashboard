@@ -78,6 +78,7 @@ interface PendingConversion {
   accountId: string
   year: number
   month: number
+  reportType: ReportType
 }
 
 // The drafts workflow (n8n + LLM) runs longer than the small report.
@@ -357,16 +358,16 @@ export function ReportesView({
   }
 
   // Generar from the sheet (also what the row's Generar opens). A Google account
-  // without a primary conversion asks first; retries and Meta go straight on.
+  // without a primary conversion asks first, for the basic and the complete
+  // report alike; retries and Meta go straight on.
   function requestGenerate(accountId: string, year: number, month: number, reportType: ReportType) {
     const account = accounts.find((a) => a.id === accountId)
     const needsPrimary =
-      reportType === 'summary' &&
       account?.platform === 'google' &&
       !account.hasPrimaryConversion &&
       !savedPrimaryIds.has(accountId)
     if (needsPrimary && !activeJobId) {
-      setPendingConversion({ accountId, year, month })
+      setPendingConversion({ accountId, year, month, reportType })
       return
     }
     handleGenerate(accountId, year, month, reportType)
@@ -491,13 +492,13 @@ export function ReportesView({
           accountName={accounts.find((a) => a.id === pendingConversion.accountId)?.name ?? pendingConversion.accountId}
           onTrafficOnly={() => {
             setPendingConversion(null)
-            handleGenerate(pendingConversion.accountId, pendingConversion.year, pendingConversion.month)
+            handleGenerate(pendingConversion.accountId, pendingConversion.year, pendingConversion.month, pendingConversion.reportType)
           }}
           onSavedAndGenerate={() => {
-            const { accountId, year, month } = pendingConversion
+            const { accountId, year, month, reportType } = pendingConversion
             setSavedPrimaryIds((prev) => new Set(prev).add(accountId))
             setPendingConversion(null)
-            handleGenerate(accountId, year, month)
+            handleGenerate(accountId, year, month, reportType)
           }}
           onCancel={() => setPendingConversion(null)}
         />
