@@ -110,14 +110,6 @@ export async function POST(req: NextRequest) {
   }
 
   if (reportType === 'complete') {
-    // Google's complete report waits for the list editor and the manual auction
-    // section (T6 in odd/tasks/paid-media-google-ads.md). The UI blocks it too.
-    if (platform === 'google') {
-      return NextResponse.json(
-        { error: 'El reporte completo de Google todavía no está disponible. Por ahora se genera el básico.' },
-        { status: 400 },
-      )
-    }
     return enqueueComplete({ account: { ...account, platform }, year, month, userId: user.id, confirmRegenerate })
   }
 

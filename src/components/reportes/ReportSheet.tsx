@@ -24,9 +24,6 @@ import type { AccountOption, ReportType } from '@/lib/reportes/types'
 
 // Mismo mensaje que ReportRowActions: n8n tiene pipeline para Meta y Google.
 const NO_PIPELINE_REASON = 'El pipeline de reportes solo soporta cuentas de Meta y Google por ahora'
-// The Google complete report needs the list editor and the manual auction
-// section (T6 in odd/tasks/paid-media-google-ads.md); until then only the basic one.
-const GOOGLE_COMPLETE_REASON = 'El reporte completo de Google todavía no está disponible. Por ahora se genera el básico.'
 // The complete report goes to the client's recipients, so it needs a client.
 const NO_CLIENT_REASON =
   'Esta cuenta no tiene cliente asignado. Asignale un cliente en Paid Media para generar el reporte completo.'
@@ -55,11 +52,10 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
   const currentYear = new Date().getFullYear()
   const years = [currentYear, currentYear - 1, currentYear - 2]
   const selectedIsNonMeta = selected !== null && !isReportPlatform(selected.platform)
-  const selectedIsGoogle = selected !== null && selected.platform === 'google'
   // Switching to an account without a client turns the box off (and disables it)
   // without touching the user's choice, so switching back restores it.
   const completeBlocked = selected !== null && !selected.client_id
-  const complete = completeChecked && !completeBlocked && !selectedIsGoogle
+  const complete = completeChecked && !completeBlocked
 
   return (
     <SheetShell ariaLabel="Generar reporte" onClose={onClose}>
@@ -201,7 +197,7 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
                   <CheckBox
                     className="mt-0.5"
                     checked={complete}
-                    disabled={completeBlocked || selectedIsNonMeta || selectedIsGoogle}
+                    disabled={completeBlocked || selectedIsNonMeta}
                     onCheckedChange={setCompleteChecked}
                   />
                   <span>
@@ -229,8 +225,6 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
               <p className="rounded-lg bg-secondary px-3 py-2.5 text-[11.5px] text-muted-foreground">
                 {selectedIsNonMeta
                   ? NO_PIPELINE_REASON
-                  : selectedIsGoogle
-                  ? GOOGLE_COMPLETE_REASON
                   : 'Se genera en segundo plano. Vas a ver el estado en el historial y un link cuando esté listo.'}
               </p>
             </div>
