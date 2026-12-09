@@ -55,7 +55,7 @@ export default async function PaidMediaClientesPage({ searchParams }: PageProps)
       supabase
         .from('ad_accounts')
         .select(
-          'id, client_id, name, business_name, platform, client_name, management_status, funding_method, pm_name, operator_name, geo, strategy_url, notes, website_url, instagram_url, monthly_budget, monthly_budget_note, currency, primary_action_type',
+          'id, client_id, name, business_name, platform, client_name, management_status, funding_method, pm_name, operator_name, geo, strategy_url, notes, website_url, instagram_url, monthly_budget, monthly_budget_note, currency, primary_action_type, results_config',
         )
         .is('deleted_at', null)
         .order('name'),

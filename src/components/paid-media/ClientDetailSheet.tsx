@@ -13,6 +13,7 @@ import { ToastCard, TOAST_CARD_OPTIONS } from './ToastCard'
 import { trashClientAction } from '@/app/actions/paid-media-actions'
 import { formatBudget } from '@/lib/paid-media/format'
 import { PlatformLogo } from '@/components/ui/platform-logo'
+import { formatAccountId, googlePrimaryLabel } from '@/lib/paid-media/account-display'
 import { normalizePersonName } from '@/lib/paid-media/names'
 import { isHttpUrl } from '@/lib/paid-media/url'
 import type { AccountsWithReports } from '@/lib/paid-media/reports-presence'
@@ -398,19 +399,25 @@ export function ClientDetailSheet({
                       aria-label={`Editar ${account.name}`}
                       className="absolute inset-0 z-0 cursor-pointer rounded-lg outline-none"
                     />
-                    <div className="pointer-events-none flex items-start justify-between gap-2">
+                    <div className="pointer-events-none flex items-start gap-2 [&>div:first-child]:flex-1">
                       <div className="min-w-0">
                         {/* Same client often has one account per platform with the
-                            same name (Friar / Friar): the logo is what tells them apart. */}
-                        <p className="truncate text-[15px] font-semibold text-foreground">{account.name}</p>
-                        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <PlatformLogo platform={account.platform} className="size-4" />
-                          <span>
-                            {PLATFORM_LABEL[account.platform]}
-                            {statusLabel(account.management_status) ? ` · ${statusLabel(account.management_status)}` : ''}
-                          </span>
+                            same name (Friar / Friar): the logo leads the row so the
+                            eye finds the platform first, and the id tells apart two
+                            accounts of the same platform. */}
+                        <p className="flex min-w-0 items-center gap-2 text-[15px] font-semibold text-foreground">
+                          <PlatformLogo platform={account.platform} className="size-[18px]" />
+                          <span className="truncate">{account.name}</span>
+                        </p>
+                        <p className="mt-1 truncate pl-[26px] text-xs text-muted-foreground">
+                          {PLATFORM_LABEL[account.platform]} · <span className="tabular-nums">{formatAccountId(account.id, account.platform)}</span>
                         </p>
                       </div>
+                      {statusLabel(account.management_status) && (
+                        <span className="mt-0.5 shrink-0 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                          {statusLabel(account.management_status)}
+                        </span>
+                      )}
                       <span
                         aria-hidden
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-muted/80"
@@ -442,6 +449,12 @@ export function ClientDetailSheet({
                       {/* Sólo cuando está fijado a mano: `null` significa que
                           lo deduce el reporte, y "Objetivo: automático" en cada
                           cuenta sería ruido en la mayoría de las filas. */}
+                      {googlePrimaryLabel(account) && (
+                        <div className="col-span-2">
+                          <dt className="inline font-medium text-foreground">Conversión principal: </dt>
+                          <dd className="inline">{googlePrimaryLabel(account)}</dd>
+                        </div>
+                      )}
                       {account.primary_action_type && (
                         <div className="col-span-2">
                           <dt className="inline font-medium text-foreground">Objetivo principal: </dt>
