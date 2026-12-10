@@ -4,10 +4,13 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { IDEAS_SECTION_KEY, parseIdeas, serializeIdeas, type IdeasDoc } from '@/lib/reportes/ideas-format'
 import { parseLines, serializeLines } from '@/lib/reportes/lines-format'
+import { parseReading, serializeReading, type Reading } from '@/lib/reportes/reading-format'
 import { getRationaleMetrics, type DeltaTone } from '@/lib/reportes/rationale-metrics'
 import type { ReportText } from '@/lib/reportes/types'
 import { IdeasEditor } from './IdeasEditor'
 import { LinesEditor } from './LinesEditor'
+import { ReadingsEditor } from './ReadingsEditor'
+import { EditedChip, IaChip, NumberedSection } from './SectionChrome'
 
 // Soft tinted pill (CRM style): the triangle gives the direction, the color
 // whether that is good. Spend is never judged, so it stays muted.
@@ -16,6 +19,20 @@ const DELTA_STYLE: Record<DeltaTone, string> = {
   danger: 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400',
   neutral: 'border-border bg-muted text-muted-foreground',
 }
+
+// Tinted block of a reading: green for strengths, amber for opportunities.
+const READING_TONE = {
+  success: {
+    box: 'border-emerald-500/25 bg-emerald-500/[0.05] dark:border-emerald-400/20 dark:bg-emerald-400/[0.05]',
+    title: 'text-emerald-700 dark:text-emerald-300',
+    noun: 'fortaleza',
+  },
+  warning: {
+    box: 'border-amber-500/30 bg-amber-500/[0.06] dark:border-amber-400/20 dark:bg-amber-400/[0.05]',
+    title: 'text-amber-700 dark:text-amber-300',
+    noun: 'oportunidad',
+  },
+} as const
 
 function DeltaTriangle({ direction }: { direction: 'up' | 'down' | 'flat' }) {
   if (direction === 'flat') return null
@@ -38,6 +55,31 @@ interface Props {
   reportData?: unknown
   /** The text is a "- item" list (Google sections): edited one input per item. */
   lineFormat?: boolean
+  /** Position in the editor ("01"); a reading inside a group has none. */
+  number?: string
+  /** A Google reading: "- value | text" items, drawn as a tinted block. */
+  reading?: 'success' | 'warning'
+}
+
+// Sections whose prose marks key words with **x** (the render highlights them).
+const RICH_SECTIONS: ReadonlySet<string> = new Set(['aprendizaje_clave'])
+
+/** The text with each **x** drawn bold, as the reader will see it highlighted. */
+function RichText({ text }: { text: string }) {
+  const parts = text.split(/\*\*(.+?)\*\*/g)
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <strong key={i} className="font-semibold text-foreground">
+            {part}
+          </strong>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  )
 }
 
 function parseOrNull(isIdeas: boolean, text: string): IdeasDoc | null {
@@ -61,21 +103,33 @@ export function ReportTextSection({
   onRestore,
   reportData,
   lineFormat = false,
+  number,
+  reading,
 }: Props) {
   const [rationaleOpen, setRationaleOpen] = useState(false)
+  // Rich prose shows its bold words until it is clicked; then the raw text is edited.
+  const [editingRich, setEditingRich] = useState(false)
   const rationaleId = useId()
   const metrics = getRationaleMetrics(reportData)
   const inputId = `report-text-${text.id}`
   // Safety net: legacy labels were stored as "A — B".
   const sectionLabel = text.section_label.replaceAll(' — ', ': ')
+  // A reading's block title drops the shared "Lecturas: " prefix of its label.
+  const title = reading ? sectionLabel.replace(/^Lecturas:\s*/, '') : sectionLabel
   const isIdeas = text.section_key === IDEAS_SECTION_KEY
   // Structured doc while the text follows the ideas format; null = free text.
   // Decided on mount and on restore, so typing never swaps the editor mid-way.
   const [ideasDoc, setIdeasDoc] = useState<IdeasDoc | null>(() => parseOrNull(isIdeas, value))
   // Same idea for list sections: items while every line is "- item"; null = free text.
   const [lineItems, setLineItems] = useState<string[] | null>(() => linesOrNull(lineFormat, value))
+  // Readings keep the two fields as typed; only the save joins them.
+  const [readings, setReadings] = useState<Reading[] | null>(() =>
+    reading ? (linesOrNull(lineFormat, value)?.map(parseReading) ?? null) : null,
+  )
   // Also offered while an unsaved edit is pending, not only after it was saved.
   const canRestore = !readOnly && (edited || value !== text.ai_text)
+  const isRich = RICH_SECTIONS.has(text.section_key)
+  const structured = Boolean(ideasDoc || lineItems || readings) || (isRich && !editingRich)
 
   function handleIdeasChange(doc: IdeasDoc) {
     setIdeasDoc(doc)
@@ -87,31 +141,59 @@ export function ReportTextSection({
     onChange(serializeLines(items))
   }
 
+  function handleReadingsChange(items: Reading[]) {
+    setReadings(items)
+    onChange(serializeLines(items.map(serializeReading)))
+  }
+
   function handleRestore() {
     setIdeasDoc(parseOrNull(isIdeas, text.ai_text))
     setLineItems(linesOrNull(lineFormat, text.ai_text))
+    setReadings(reading ? (linesOrNull(lineFormat, text.ai_text)?.map(parseReading) ?? null) : null)
     onRestore()
   }
 
-  return (
-    <section className="space-y-3 rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between gap-3">
-        {ideasDoc || lineItems ? (
-          <h2 className="text-sm font-semibold text-foreground">{sectionLabel}</h2>
-        ) : (
-          <label htmlFor={inputId} className="text-sm font-semibold text-foreground">
-            {sectionLabel}
-          </label>
-        )}
-        {edited && (
-          <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-            Editado
-          </span>
-        )}
-      </div>
+  const chip = edited ? <EditedChip /> : <IaChip />
+  const tone = reading ? READING_TONE[reading] : null
+
+  const heading = tone ? (
+    <div className="flex items-center justify-between gap-3">
+      {structured ? (
+        <h3 className={`text-[15px] font-semibold font-poppins ${tone.title}`}>{title}</h3>
+      ) : (
+        <label htmlFor={inputId} className={`text-[15px] font-semibold ${tone.title}`}>
+          {title}
+        </label>
+      )}
+      {chip}
+    </div>
+  ) : (
+    <div className="flex flex-wrap items-center gap-2.5">
+      {structured ? (
+        <h2 className="font-poppins text-lg font-semibold text-foreground">{title}</h2>
+      ) : (
+        <label htmlFor={inputId} className="text-lg font-semibold text-foreground">
+          {title}
+        </label>
+      )}
+      {chip}
+    </div>
+  )
+
+  const body = (
+    <>
+      {heading}
 
       {ideasDoc ? (
         <IdeasEditor value={ideasDoc} readOnly={readOnly} onChange={handleIdeasChange} />
+      ) : readings && tone ? (
+        <ReadingsEditor
+          idPrefix={inputId}
+          noun={tone.noun}
+          items={readings}
+          readOnly={readOnly}
+          onChange={handleReadingsChange}
+        />
       ) : lineItems ? (
         <LinesEditor
           idPrefix={inputId}
@@ -127,15 +209,41 @@ export function ReportTextSection({
               Este texto no tiene el formato de ideas; se edita como texto libre.
             </p>
           )}
-          <Textarea
-            id={inputId}
-            value={value}
-            readOnly={readOnly}
-            rows={6}
-            maxLength={10000}
-            onChange={(e) => onChange(e.target.value)}
-            className="min-h-[140px] leading-relaxed"
-          />
+          {isRich && !editingRich ? (
+            readOnly ? (
+              <p className="whitespace-pre-line rounded-md border border-border bg-background px-4 py-3 text-[15px] leading-relaxed text-foreground/85">
+                <RichText text={value} />
+              </p>
+            ) : (
+              <button
+                type="button"
+                aria-label={`Editar ${sectionLabel}`}
+                onClick={() => setEditingRich(true)}
+                className="w-full cursor-text whitespace-pre-line rounded-md border border-border bg-background px-4 py-3 text-left text-[15px] leading-relaxed text-foreground/85 transition-colors duration-200 hover:border-foreground/25 focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 focus-visible:outline-none"
+              >
+                <RichText text={value} />
+              </button>
+            )
+          ) : (
+            <Textarea
+              id={inputId}
+              value={value}
+              readOnly={readOnly}
+              rows={3}
+              maxLength={10000}
+              autoFocus={isRich}
+              onBlur={isRich ? () => setEditingRich(false) : undefined}
+              onChange={(e) => onChange(e.target.value)}
+              className="field-sizing-content min-h-24 resize-none text-[15px] leading-relaxed"
+            />
+          )}
+          {isRich && !readOnly && (
+            <p className="text-xs text-muted-foreground">
+              {editingRich
+                ? 'Lo que está entre ** sale en negrita en el reporte.'
+                : 'Las palabras en negrita salen destacadas en el reporte. Clic para editar.'}
+            </p>
+          )}
         </>
       )}
 
@@ -165,9 +273,7 @@ export function ReportTextSection({
           </button>
           {rationaleOpen && (
             <div id={rationaleId} className="space-y-3 px-3 pb-3">
-              <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed text-foreground">
-                {text.ai_rationale}
-              </p>
+              <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">{text.ai_rationale}</p>
               {metrics.length > 0 && (
                 <ul className="flex flex-wrap gap-2">
                   {metrics.map((m) => (
@@ -182,7 +288,10 @@ export function ReportTextSection({
                       >
                         <DeltaTriangle direction={m.direction} />
                         {m.delta}
-                        <span className="sr-only">{m.direction === 'up' ? 'más' : m.direction === 'down' ? 'menos' : 'sin cambios'} que el mes anterior</span>
+                        <span className="sr-only">
+                          {m.direction === 'up' ? 'más' : m.direction === 'down' ? 'menos' : 'sin cambios'} que el mes
+                          anterior
+                        </span>
                       </span>
                     </li>
                   ))}
@@ -192,6 +301,15 @@ export function ReportTextSection({
           )}
         </div>
       )}
-    </section>
+    </>
+  )
+
+  if (tone) {
+    return <section className={`space-y-3 rounded-2xl border p-4 sm:p-5 ${tone.box}`}>{body}</section>
+  }
+  return (
+    <NumberedSection number={number}>
+      <div className="space-y-3.5">{body}</div>
+    </NumberedSection>
   )
 }
