@@ -22,6 +22,7 @@ import {
 import { formatThousandsInput, parseBudgetInput } from '@/lib/paid-media/format'
 import type { AccountsWithReports } from '@/lib/paid-media/reports-presence'
 import type { ConversionActionResultsConfig } from '@/lib/reportes/types'
+import { SWITCH_PLATFORMS } from '@/lib/paid-media/platform'
 import { PLATFORM_LABEL, PRIMARY_OBJECTIVE_OPTIONS, type AdAccountRow, type ClientOption, type Currency, type FundingMethodOption, type ManagementStatus, type Platform } from '@/lib/paid-media/types'
 
 const UNSET = '__sin_definir__'
@@ -339,7 +340,9 @@ export function AccountForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent className={SELECT_CONTENT_CLASS}>
-              {(Object.keys(PLATFORM_LABEL) as Platform[]).map((p) => (
+              {/* Only the platforms the Meta/Google switch shows: an account of any
+                  other platform would hide its client from Clientes. */}
+              {SWITCH_PLATFORMS.map((p) => (
                 <SelectItem key={p} value={p} className="focus:bg-secondary transition-colors ease-in duration-75">
                   {PLATFORM_LABEL[p]}
                 </SelectItem>

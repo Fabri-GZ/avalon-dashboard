@@ -7,6 +7,7 @@ import { normalizePersonName } from '@/lib/paid-media/names'
 import { normalizeWebsiteUrl } from '@/lib/paid-media/url'
 import { normalizeRecipients } from '@/lib/paid-media/emails'
 import { parseConversionConfig } from '@/lib/paid-media/conversions'
+import { isSwitchPlatform } from '@/lib/paid-media/platform'
 import type { ConversionActionResultsConfig } from '@/lib/reportes/types'
 
 // Server Actions + RLS (D3), following `crm-actions.ts` exactly. Never the
@@ -163,6 +164,10 @@ async function findClientByName(supabase: Supabase, name: string): Promise<Exist
 }
 
 export async function createAccountAction(input: AccountInput): Promise<ActionResult> {
+  // Only platforms the Meta/Google switch can show: an account of any other
+  // platform would hide its client from Clientes under both switch values.
+  if (!isSwitchPlatform(input.platform)) return { success: false, error: 'invalid_value' }
+
   const supabase = await createClient()
 
   const id = normalizeAccountId(input.platform, input.id)
@@ -212,6 +217,8 @@ export async function updateAccountAction(
   id: string,
   input: Omit<AccountInput, 'id'>,
 ): Promise<ActionResult> {
+  if (!isSwitchPlatform(input.platform)) return { success: false, error: 'invalid_value' }
+
   const supabase = await createClient()
 
   if (input.client_id && (await isClientTrashed(supabase, input.client_id))) {
