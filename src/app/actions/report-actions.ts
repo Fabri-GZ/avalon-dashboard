@@ -4,6 +4,8 @@ import { supabaseAdmin } from '@/app/utils/supabase/admin'
 import { requireReportsAccess } from '@/lib/reportes/auth'
 import { postToN8n } from '@/lib/reportes/dispatch'
 import { periodLabel } from '@/lib/reportes/format'
+import { SUBASTA_SECTION_KEY, SUBASTA_SECTION_LABEL } from '@/lib/reportes/subasta-format'
+import { isReportPlatform, reportWebhook } from '@/lib/reportes/webhooks'
 import type {
   EnqueueErrorCode,
   RenderWebhookPayload,
@@ -14,6 +16,8 @@ import type {
 // Matches the DB check on report_texts.edited_text (char_length <= 10000).
 const MAX_TEXT_LENGTH = 10_000
 const PUBLIC_ID_ATTEMPTS = 3
+// After the 6 AI sections of the Google draft (cosmetic: the render has its own order).
+const SUBASTA_SORT_ORDER = 7
 
 export type ReportActionError =
   | EnqueueErrorCode
@@ -24,7 +28,7 @@ export type ReportActionError =
   | 'not_ready'
   | 'dispatch_failed'
 
-interface SaveTextResult {
+export interface SaveTextResult {
   success: boolean
   error?: ReportActionError
 }
@@ -71,6 +75,94 @@ export async function saveReportTextAction(
   return { success: true }
 }
 
+// Saves the manual "Presencia en la subasta" section of a Google complete draft.
+// The AI drafts workflow does not create that row, so the first non-empty save
+// inserts it. Inserting is service-role only (authenticated users can only
+// update `edited_text`), so the same checks the RLS client and the
+// `report_texts_stamp_edit` trigger enforce are done here first: role, report
+// is a complete `draft_ready` one, and its account is Google. Once the row
+// exists, every later save is a plain user-client update (trigger applies).
+export async function saveSubastaTextAction(
+  reportId: string,
+  text: string,
+): Promise<SaveTextResult> {
+  if (typeof reportId !== 'string' || !reportId || typeof text !== 'string') {
+    return { success: false, error: 'invalid_value' }
+  }
+  if (text.length > MAX_TEXT_LENGTH) return { success: false, error: 'invalid_value' }
+
+  const access = await requireReportsAccess()
+  if (!access.ok) return { success: false, error: 'unauthorized' }
+
+  const { data: report, error: reportErr } = await access.supabase
+    .from('reports')
+    .select('id, report_type, status, account_id')
+    .eq('id', reportId)
+    .maybeSingle()
+  if (reportErr) {
+    console.error('[report-actions] saveSubasta report error:', reportErr)
+    return { success: false, error: 'db_error' }
+  }
+  if (!report) return { success: false, error: 'not_found' }
+  if (report.report_type !== 'complete' || report.status !== 'draft_ready') {
+    return { success: false, error: 'not_editable' }
+  }
+
+  const { data: account, error: accountErr } = await access.supabase
+    .from('ad_accounts')
+    .select('platform')
+    .eq('id', report.account_id)
+    .maybeSingle()
+  if (accountErr) {
+    console.error('[report-actions] saveSubasta account error:', accountErr)
+    return { success: false, error: 'db_error' }
+  }
+  if (account?.platform !== 'google') return { success: false, error: 'invalid_value' }
+
+  const { data: existing, error: existingErr } = await access.supabase
+    .from('report_texts')
+    .select('id')
+    .eq('report_id', reportId)
+    .eq('section_key', SUBASTA_SECTION_KEY)
+    .maybeSingle()
+  if (existingErr) {
+    console.error('[report-actions] saveSubasta lookup error:', existingErr)
+    return { success: false, error: 'db_error' }
+  }
+  if (existing) return saveReportTextAction(existing.id, text)
+
+  // Nothing saved yet and nothing to save: no row needed (empty = not rendered).
+  if (text.trim() === '') return { success: true }
+
+  // ai_text is empty on purpose: there is no AI version, and "restore" means empty.
+  const { error: insertErr } = await supabaseAdmin.from('report_texts').insert({
+    report_id: reportId,
+    section_key: SUBASTA_SECTION_KEY,
+    section_label: SUBASTA_SECTION_LABEL,
+    sort_order: SUBASTA_SORT_ORDER,
+    ai_text: '',
+    edited_text: text,
+    edited_by: access.userId,
+    edited_at: new Date().toISOString(),
+  })
+  if (insertErr) {
+    // A concurrent first save created it: fall back to the normal update.
+    if (insertErr.code === '23505') {
+      const { data: row } = await access.supabase
+        .from('report_texts')
+        .select('id')
+        .eq('report_id', reportId)
+        .eq('section_key', SUBASTA_SECTION_KEY)
+        .maybeSingle()
+      if (row) return saveReportTextAction(row.id, text)
+    }
+    if (insertErr.code === '23514') return { success: false, error: 'invalid_value' }
+    console.error('[report-actions] saveSubasta insert error:', insertErr)
+    return { success: false, error: 'db_error' }
+  }
+  return { success: true }
+}
+
 export type RenderReportResult =
   | { ok: true; renderId: string; publicId: string }
   | { ok: false; code: ReportActionError; message: string }
@@ -90,14 +182,9 @@ export async function renderReportAction(reportId: string): Promise<RenderReport
   const access = await requireReportsAccess()
   if (access.ok === false) return renderFail('unauthorized', access.error)
 
-  const webhookUrl = process.env.N8N_REPORTES_RENDER_WEBHOOK_URL
-  if (!webhookUrl) {
-    return renderFail('not_configured', 'Reportes no configurado (falta N8N_REPORTES_RENDER_WEBHOOK_URL)')
-  }
-
   const { data: report, error: reportErr } = await access.supabase
     .from('reports')
-    .select('id, report_type, status')
+    .select('id, report_type, status, account_id')
     .eq('id', reportId)
     .maybeSingle()
   if (reportErr) {
@@ -107,6 +194,25 @@ export async function renderReportAction(reportId: string): Promise<RenderReport
   if (!report) return renderFail('not_found', 'No se encontró el reporte')
   if (report.report_type !== 'complete' || report.status !== 'draft_ready') {
     return renderFail('not_ready', 'El borrador no está listo para generar el reporte final')
+  }
+
+  // The render workflow depends on the account's platform (Meta and Google
+  // have separate n8n workflows with the same contract).
+  const { data: account, error: accountErr } = await access.supabase
+    .from('ad_accounts')
+    .select('platform')
+    .eq('id', report.account_id)
+    .maybeSingle()
+  if (accountErr) {
+    console.error('[report-actions] renderReport account error:', accountErr)
+    return renderFail('db_error', 'No se pudo leer la cuenta del reporte')
+  }
+  if (!account || !isReportPlatform(account.platform)) {
+    return renderFail('invalid_value', 'La cuenta del reporte no tiene un pipeline de reportes')
+  }
+  const { url: webhookUrl, envName } = reportWebhook('render', account.platform)
+  if (!webhookUrl) {
+    return renderFail('not_configured', `Reportes no configurado (falta ${envName})`)
   }
 
   const { data: texts, error: textsErr } = await access.supabase

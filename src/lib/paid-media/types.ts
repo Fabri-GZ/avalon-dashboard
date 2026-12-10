@@ -1,3 +1,5 @@
+import type { ResultsConfig } from '@/lib/reportes/types'
+
 // Row/option types for the paid media account registry (Clientes list).
 // Hand-written: no `database.types.ts` exists in this repo (same situation
 // as `src/lib/reportes/types.ts`).
@@ -118,6 +120,9 @@ export interface AdAccountRow {
   // `null` = detección automática en el nodo `compute`. Ver
   // `PRIMARY_OBJECTIVE_OPTIONS` arriba para el vocabulario cerrado.
   primary_action_type: string | null
+  // Google: chosen conversions (`mode: 'conversion_action'`). Optional because
+  // not every query that builds an AdAccountRow selects it.
+  results_config?: ResultsConfig | null
 }
 
 // A `clients` row joined with its `client_paid_media` extension (active

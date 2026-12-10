@@ -2,16 +2,28 @@
 
 import { LuPlus } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
-import type { AccountRow, Report } from '@/lib/reportes/types'
+import { PlatformLogo } from '@/components/ui/platform-logo'
+import type { AccountRow, Report, ReportClientGroup, ReportType } from '@/lib/reportes/types'
 import { periodLabel, generatedAt } from '@/lib/reportes/format'
 import { displayStatus } from '@/lib/reportes/display-status'
 import { ReportCard } from './ReportCard'
 import { ReportRowActions } from './ReportRowActions'
 import { StatusBadge } from './StatusBadge'
 
+const TYPE_LABEL: Record<ReportType, string> = {
+  summary: 'Básico',
+  complete: 'Completo',
+}
+
+// Fixed columns so the flag and status pills of every row, in every client
+// folder, share one vertical axis on the right: [logo] [name] [flag] [status]
+// [actions]. The actions block already has a constant width (its slots are
+// reserved in `ReportRowActions`), so only the two pill columns need a size.
+const ROW_GRID = 'grid grid-cols-[18px_minmax(0,1fr)_112px_140px_auto] items-center gap-x-4'
+
 interface Props {
-  rows: AccountRow[]
+  /** Accounts of the selected platform, already filtered and grouped by client. */
+  groups: ReportClientGroup[]
   /** Hay un reporte generándose: ningún trigger de la sección acepta clicks. */
   busy?: boolean
   onNew: () => void
@@ -20,14 +32,69 @@ interface Props {
   onSend: (accountId: string) => void
 }
 
-export function ReportHistory({ rows, busy = false, onNew, onGenerateFor, onRetry, onSend }: Props) {
+type RowHandlers = Pick<Props, 'busy' | 'onGenerateFor' | 'onRetry' | 'onSend'>
+
+function AccountLine({
+  row,
+  busy = false,
+  onGenerateFor,
+  onRetry,
+  onSend,
+}: { row: AccountRow } & RowHandlers) {
+  const { account, latest, lastDone, latestComplete, latestDoneRender } = row
+
   return (
-    <Card className="gap-0 overflow-hidden py-0">
-      {/* Header */}
+    <li className={`${ROW_GRID} px-4 py-3 transition-colors duration-150 ease-in hover:bg-accent/50`}>
+      <PlatformLogo platform={account.platform} className="size-[18px]" />
+
+      <div className="min-w-0">
+        {/* Clip visually at two lines and carry the exact same string in
+            `title`; no aria-label, assistive tech already reads the text. */}
+        <p className="line-clamp-2 break-words text-sm font-semibold text-foreground" title={account.name}>
+          {account.name}
+        </p>
+        {latest && (
+          <p className="mt-0.5 text-xs text-muted-foreground" title={`Generado: ${generatedAt(latest.created_at)}`}>
+            Último: {periodLabel(latest.period_year, latest.period_month)} · {TYPE_LABEL[latest.report_type]}
+          </p>
+        )}
+      </div>
+
+      <div className="justify-self-end">
+        {!latest && (
+          <span className="inline-flex items-center rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground">
+            Sin reportes
+          </span>
+        )}
+      </div>
+
+      <div className="justify-self-end">{latest && <StatusBadge status={displayStatus(latest)} />}</div>
+
+      <ReportRowActions
+        latest={latest}
+        lastDone={lastDone}
+        latestComplete={latestComplete}
+        latestDoneRender={latestDoneRender}
+        accountId={account.id}
+        platform={account.platform}
+        busy={busy}
+        onGenerateFor={onGenerateFor}
+        onRetry={onRetry}
+        onSend={onSend}
+      />
+    </li>
+  )
+}
+
+export function ReportHistory({ groups, busy = false, onNew, onGenerateFor, onRetry, onSend }: Props) {
+  return (
+    // `text-foreground` is required: this list no longer sits inside a Card
+    // (which sets the text color) and `body` declares none, so in dark mode the
+    // title and the outline buttons fell back to the browser's black.
+    <section className="flex flex-col gap-4 text-foreground">
       {/* gap-y-3: cuando el header envuelve en mobile, el botón cae debajo del
-          título y con gap-y-1 quedaban pegados. En desktop no cambia nada,
-          porque ahí nunca envuelve. */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-3 border-b border-border px-5 py-4">
+          título y con gap-y-1 quedaban pegados. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
         <h2 className="text-[15px] font-semibold tracking-tight">Historial por cuenta</h2>
         {/* El `id` no es para estilar: es el ancla de restauración de foco de
             `useFocusTrap`. Cuando el modal de resultado se cierra y el elemento
@@ -46,105 +113,65 @@ export function ReportHistory({ rows, busy = false, onNew, onGenerateFor, onRetr
         </Button>
       </div>
 
-      {rows.length === 0 ? (
-        <p className="py-12 text-center text-sm text-muted-foreground">No hay cuentas que coincidan.</p>
+      {groups.length === 0 ? (
+        <p className="rounded-xl border border-border bg-card py-12 text-center text-sm text-muted-foreground">
+          No hay cuentas que coincidan.
+        </p>
       ) : (
-        // Ya no hay `overflow-x-auto` ni `min-w-[640px]`: en vez de empujar la
-        // tabla a scrollear de costado en mobile, abajo de `sm` se renderiza una
-        // lista de cards. `sm` es el breakpoint que ya usan ReportSheet,
-        // TaskCard y ReportesTopbar — no se inventa uno nuevo para esto.
-        <div className="hidden sm:block">
-          <table className="w-full text-sm">
-            <thead>
-              {/* 10.5px was below the point where an uppercase, wide-tracked label
-                  stays comfortably readable; the /80 opacity on an already muted
-                  colour pushed it further down. Size and contrast both go up. */}
-              <tr className="text-left text-xs uppercase tracking-wider text-muted-foreground">
-                {/* Constrained so the account column stops sizing itself to the
-                    longest name on one line. Names wrap in the cell below. */}
-                <th className="w-[24%] px-5 py-2.5 font-semibold">Cuenta</th>
-                <th className="px-5 py-2.5 font-semibold">Último reporte</th>
-                <th className="px-5 py-2.5 font-semibold">Generado</th>
-                <th className="px-5 py-2.5 font-semibold">Estado</th>
-                <th className="px-5 py-2.5 font-semibold">Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {/* Antes no había hover de fila: con 22 cuentas, nada seguía el
-                  ojo a lo ancho de 5 columnas. `secondary` es el token de hover
-                  que ya usa el resto del repo.
-                  Va al 100%, no al 50%: `--secondary` está definido en los dos
-                  temas (#f4f1f8 en claro, #212129 en oscuro), así que a opacidad
-                  plena el salto contra `--card` se percibe igual en ambos. Al
-                  50% el delta en oscuro (#111116 → ~#191920) quedaba por debajo
-                  del umbral de percepción y el hover parecía no existir. */}
-              {rows.map(({ account, latest, lastDone, latestComplete, latestDoneRender }) => (
-                <tr
-                  key={account.id}
-                  className="border-t border-border/60 transition-colors hover:bg-secondary/50"
-                >
-                  <td className="px-5 py-3.5 font-semibold text-foreground">
-                    {/* line-clamp sits on an inner span, never on the <td>: the
-                        utility sets display:-webkit-box, which would stop the
-                        cell from being a table-cell and break the row layout.
+        <div className="flex flex-col gap-[22px]">
+          {groups.map((group) => {
+            const headingId = `reportes-cliente-${group.key || 'sin-cliente'}`
+            return (
+              <section key={group.key || 'sin-cliente'} aria-labelledby={headingId}>
+                {/* Folder ear: sits 1px over the panel border so the tab and the
+                    panel read as one shape. */}
+                <div className="relative z-[1] -mb-px inline-flex max-w-full items-baseline gap-2 rounded-t-[11px] border border-b-0 border-border bg-secondary px-3.5 py-1.5">
+                  <h3 id={headingId} className="truncate text-[13px] font-semibold text-foreground">
+                    {group.name}
+                  </h3>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {group.rows.length} {group.rows.length === 1 ? 'cuenta' : 'cuentas'}
+                  </span>
+                </div>
 
-                        `title` carries the exact same string as the text content,
-                        never an abbreviation. No aria-label — line-clamp only
-                        clips visually, so assistive tech already reads the whole
-                        name from the text node, and a label would override it
-                        with a duplicate. */}
-                    <span className="line-clamp-2 break-words" title={account.name}>
-                      {account.name}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3.5 text-muted-foreground">
-                    {latest ? periodLabel(latest.period_year, latest.period_month) : '—'}
-                  </td>
-                  <td className="px-5 py-3.5 text-muted-foreground">
-                    {latest ? generatedAt(latest.created_at) : '—'}
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <StatusBadge status={latest ? displayStatus(latest) : 'none'} />
-                  </td>
-                  <td className="w-px whitespace-nowrap px-5 py-3.5">
-                    <ReportRowActions
-                      latest={latest}
-                      lastDone={lastDone}
-                      latestComplete={latestComplete}
-                      latestDoneRender={latestDoneRender}
-                      accountId={account.id}
-                      platform={account.platform}
-                      busy={busy}
-                      onGenerateFor={onGenerateFor}
-                      onRetry={onRetry}
-                      onSend={onSend}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                <div className="overflow-hidden rounded-[0_12px_12px_12px] border border-border bg-card">
+                  {/* Desktop: one grid row per account. Below `sm` the same
+                      accounts render as cards (`ReportCard`), as before. */}
+                  <ul className="hidden divide-y divide-border/60 sm:block">
+                    {group.rows.map((row) => (
+                      <AccountLine
+                        key={row.account.id}
+                        row={row}
+                        busy={busy}
+                        onGenerateFor={onGenerateFor}
+                        onRetry={onRetry}
+                        onSend={onSend}
+                      />
+                    ))}
+                  </ul>
+
+                  <ul className="flex flex-col gap-2.5 p-3 sm:hidden">
+                    {group.rows.map(({ account, latest, lastDone, latestComplete, latestDoneRender }) => (
+                      <ReportCard
+                        key={account.id}
+                        account={account}
+                        latest={latest}
+                        lastDone={lastDone}
+                        latestComplete={latestComplete}
+                        latestDoneRender={latestDoneRender}
+                        busy={busy}
+                        onGenerateFor={onGenerateFor}
+                        onRetry={onRetry}
+                        onSend={onSend}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            )
+          })}
         </div>
       )}
-
-      {rows.length > 0 && (
-        <ul className="space-y-2.5 p-3 sm:hidden">
-          {rows.map(({ account, latest, lastDone, latestComplete, latestDoneRender }) => (
-            <ReportCard
-              key={account.id}
-              account={account}
-              latest={latest}
-              lastDone={lastDone}
-              latestComplete={latestComplete}
-              latestDoneRender={latestDoneRender}
-              busy={busy}
-              onGenerateFor={onGenerateFor}
-              onRetry={onRetry}
-              onSend={onSend}
-            />
-          ))}
-        </ul>
-      )}
-    </Card>
+    </section>
   )
 }

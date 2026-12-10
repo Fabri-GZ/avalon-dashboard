@@ -6,6 +6,9 @@ import type { Currency, Platform } from '@/lib/paid-media/types'
 import { normalizePersonName } from '@/lib/paid-media/names'
 import { normalizeWebsiteUrl } from '@/lib/paid-media/url'
 import { normalizeRecipients } from '@/lib/paid-media/emails'
+import { parseConversionConfig } from '@/lib/paid-media/conversions'
+import { isSwitchPlatform } from '@/lib/paid-media/platform'
+import type { ConversionActionResultsConfig } from '@/lib/reportes/types'
 
 // Server Actions + RLS (D3), following `crm-actions.ts` exactly. Never the
 // `src/app/admin/create-client/` pattern (fetch → API route →
@@ -20,7 +23,7 @@ export type ActionError =
   | 'not_found' // zero-row write (RLS denial or stale state, no Postgres error) or P0002 from an RPC
   | 'client_trashed' // linking/restoring an account whose client is in the papelera
   | 'duplicate_client' // 23505 on create/update client (global unique name, trashed clients keep theirs)
-  | 'invalid_account_id' // Meta ids must be `act_` + digits (defense in depth with the DB CHECK)
+  | 'invalid_account_id' // Meta: `act_` + digits (defense in depth with the DB CHECK). Google: 10 digits
   | 'db_error'
 
 export interface ExistingAccountInfo {
@@ -93,6 +96,10 @@ export interface AccountInput {
   // workflow lo detecte solo. Vocabulario cerrado: ver
   // `PRIMARY_OBJECTIVE_OPTIONS` en `@/lib/paid-media/types`.
   primary_action_type: string | null
+  // Google only, update only. Omitted (undefined) leaves the stored config
+  // untouched, so a sheet whose conversions list failed to load never wipes it.
+  // `null` clears it (report goes out with traffic only). Ignored for Meta.
+  results_config?: ConversionActionResultsConfig | null
 }
 
 function mapPostgresError(code: string | undefined): ActionError {
@@ -118,9 +125,15 @@ type Supabase = Awaited<ReturnType<typeof createClient>>
 // Meta ids are `act_` + digits (DB CHECK `ad_accounts_meta_id_format`). The form
 // already composes it, but the action re-validates so a hand-built call cannot
 // reach the CHECK. Accepts a bare digit string or `act_<digits>`; anything else
-// is rejected, never "fixed". Other platforms keep the trimmed text.
+// is rejected, never "fixed". Google customer ids are 10 digits, often typed
+// as `123-456-7890`: the dashes and spaces are dropped because n8n and the
+// Google Ads API expect the bare digits. Other platforms keep the trimmed text.
 function normalizeAccountId(platform: Platform, raw: string): string | null {
   const id = raw.trim()
+  if (platform === 'google') {
+    const digits = id.replace(/[\s-]/g, '')
+    return /^[0-9]{10}$/.test(digits) ? digits : null
+  }
   if (platform !== 'meta') return id || null
   const match = /^(?:act_)?([0-9]+)$/i.exec(id)
   return match ? `act_${match[1]}` : null
@@ -151,6 +164,10 @@ async function findClientByName(supabase: Supabase, name: string): Promise<Exist
 }
 
 export async function createAccountAction(input: AccountInput): Promise<ActionResult> {
+  // Only platforms the Meta/Google switch can show: an account of any other
+  // platform would hide its client from Clientes under both switch values.
+  if (!isSwitchPlatform(input.platform)) return { success: false, error: 'invalid_value' }
+
   const supabase = await createClient()
 
   const id = normalizeAccountId(input.platform, input.id)
@@ -159,7 +176,10 @@ export async function createAccountAction(input: AccountInput): Promise<ActionRe
     return { success: false, error: 'client_trashed' }
   }
 
-  const { error } = await supabase.from('ad_accounts').insert({ ...input, id })
+  // Conversions are picked after the account exists (the listing needs its id).
+  const { results_config: _ignored, ...row } = input
+  void _ignored
+  const { error } = await supabase.from('ad_accounts').insert({ ...row, id })
 
   if (error) {
     const mappedError = mapPostgresError(error.code)
@@ -197,13 +217,30 @@ export async function updateAccountAction(
   id: string,
   input: Omit<AccountInput, 'id'>,
 ): Promise<ActionResult> {
+  if (!isSwitchPlatform(input.platform)) return { success: false, error: 'invalid_value' }
+
   const supabase = await createClient()
 
   if (input.client_id && (await isClientTrashed(supabase, input.client_id))) {
     return { success: false, error: 'client_trashed' }
   }
 
-  const { error } = await supabase.from('ad_accounts').update(input).eq('id', id)
+  const { results_config: rawConfig, ...row } = input
+  let resultsConfig: { results_config: ConversionActionResultsConfig | null } | undefined
+  if (rawConfig !== undefined && input.platform === 'google') {
+    if (rawConfig === null) {
+      resultsConfig = { results_config: null }
+    } else {
+      const parsed = parseConversionConfig(rawConfig, id)
+      if (!parsed.ok) return { success: false, error: 'invalid_value' }
+      resultsConfig = { results_config: parsed.value }
+    }
+  }
+
+  const { error } = await supabase
+    .from('ad_accounts')
+    .update({ ...row, ...resultsConfig })
+    .eq('id', id)
 
   if (error) return { success: false, error: mapPostgresError(error.code) }
 

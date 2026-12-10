@@ -19,11 +19,11 @@ import { Button } from '@/components/ui/button'
 import { CheckBox } from '@/components/ui/check-box'
 import { SheetShell } from '@/components/ui/sheet-shell'
 import { MONTHS } from '@/lib/reportes/format'
+import { isReportPlatform } from '@/lib/reportes/webhooks'
 import type { AccountOption, ReportType } from '@/lib/reportes/types'
 
-// Mismo mensaje que ReportRowActions: el pipeline de n8n solo sabe leer
-// insights de Meta hoy, así que no hay generación posible para google/tiktok.
-const NON_META_REASON = 'El pipeline de reportes solo soporta cuentas de Meta por ahora'
+// Mismo mensaje que ReportRowActions: n8n tiene pipeline para Meta y Google.
+const NO_PIPELINE_REASON = 'El pipeline de reportes solo soporta cuentas de Meta y Google por ahora'
 // The complete report goes to the client's recipients, so it needs a client.
 const NO_CLIENT_REASON =
   'Esta cuenta no tiene cliente asignado. Asignale un cliente en Paid Media para generar el reporte completo.'
@@ -51,7 +51,7 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
   const selected = accounts.find((a) => a.id === accountId) ?? null
   const currentYear = new Date().getFullYear()
   const years = [currentYear, currentYear - 1, currentYear - 2]
-  const selectedIsNonMeta = selected !== null && selected.platform !== 'meta'
+  const selectedIsNonMeta = selected !== null && !isReportPlatform(selected.platform)
   // Switching to an account without a client turns the box off (and disables it)
   // without touching the user's choice, so switching back restores it.
   const completeBlocked = selected !== null && !selected.client_id
@@ -113,12 +113,12 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
                   >
                     {accounts.map((a) => {
                       const active = a.id === accountId
-                      const nonMeta = a.platform !== 'meta'
+                      const nonMeta = !isReportPlatform(a.platform)
                       return (
                         <DropdownMenuItem
                           key={a.id}
                           disabled={nonMeta}
-                          title={nonMeta ? NON_META_REASON : undefined}
+                          title={nonMeta ? NO_PIPELINE_REASON : undefined}
                           onSelect={() => setAccountId(a.id)}
                           className={`flex items-start gap-3 rounded-lg px-3 py-2.5 ${
                             active
@@ -133,7 +133,7 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
                             </div>
                             <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
                               {nonMeta
-                                ? NON_META_REASON
+                                ? NO_PIPELINE_REASON
                                 : `${a.business_name ? `${a.business_name} · ` : ''}${a.id}`}
                             </div>
                           </div>
@@ -224,7 +224,7 @@ export function ReportSheet({ accounts, defaultAccountId, onGenerate, onClose }:
 
               <p className="rounded-lg bg-secondary px-3 py-2.5 text-[11.5px] text-muted-foreground">
                 {selectedIsNonMeta
-                  ? NON_META_REASON
+                  ? NO_PIPELINE_REASON
                   : 'Se genera en segundo plano. Vas a ver el estado en el historial y un link cuando esté listo.'}
               </p>
             </div>

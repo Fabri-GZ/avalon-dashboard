@@ -3,9 +3,11 @@ import { LuChevronDown, LuRotateCcw, LuSparkles } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { IDEAS_SECTION_KEY, parseIdeas, serializeIdeas, type IdeasDoc } from '@/lib/reportes/ideas-format'
+import { parseLines, serializeLines } from '@/lib/reportes/lines-format'
 import { getRationaleMetrics, type DeltaTone } from '@/lib/reportes/rationale-metrics'
 import type { ReportText } from '@/lib/reportes/types'
 import { IdeasEditor } from './IdeasEditor'
+import { LinesEditor } from './LinesEditor'
 
 // Soft tinted pill (CRM style): the triangle gives the direction, the color
 // whether that is good. Spend is never judged, so it stays muted.
@@ -34,6 +36,8 @@ interface Props {
   onRestore: () => void
   /** `reports.report_data`; feeds the metric chips of the rationale. */
   reportData?: unknown
+  /** The text is a "- item" list (Google sections): edited one input per item. */
+  lineFormat?: boolean
 }
 
 function parseOrNull(isIdeas: boolean, text: string): IdeasDoc | null {
@@ -42,7 +46,22 @@ function parseOrNull(isIdeas: boolean, text: string): IdeasDoc | null {
   return parsed.ok ? parsed.doc : null
 }
 
-export function ReportTextSection({ text, value, edited, readOnly, onChange, onRestore, reportData }: Props) {
+function linesOrNull(lineFormat: boolean, text: string): string[] | null {
+  if (!lineFormat) return null
+  const items = parseLines(text)
+  return items && items.length > 0 ? items : null
+}
+
+export function ReportTextSection({
+  text,
+  value,
+  edited,
+  readOnly,
+  onChange,
+  onRestore,
+  reportData,
+  lineFormat = false,
+}: Props) {
   const [rationaleOpen, setRationaleOpen] = useState(false)
   const rationaleId = useId()
   const metrics = getRationaleMetrics(reportData)
@@ -53,6 +72,8 @@ export function ReportTextSection({ text, value, edited, readOnly, onChange, onR
   // Structured doc while the text follows the ideas format; null = free text.
   // Decided on mount and on restore, so typing never swaps the editor mid-way.
   const [ideasDoc, setIdeasDoc] = useState<IdeasDoc | null>(() => parseOrNull(isIdeas, value))
+  // Same idea for list sections: items while every line is "- item"; null = free text.
+  const [lineItems, setLineItems] = useState<string[] | null>(() => linesOrNull(lineFormat, value))
   // Also offered while an unsaved edit is pending, not only after it was saved.
   const canRestore = !readOnly && (edited || value !== text.ai_text)
 
@@ -61,15 +82,21 @@ export function ReportTextSection({ text, value, edited, readOnly, onChange, onR
     onChange(serializeIdeas(doc))
   }
 
+  function handleLinesChange(items: string[]) {
+    setLineItems(items)
+    onChange(serializeLines(items))
+  }
+
   function handleRestore() {
     setIdeasDoc(parseOrNull(isIdeas, text.ai_text))
+    setLineItems(linesOrNull(lineFormat, text.ai_text))
     onRestore()
   }
 
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-5">
       <div className="flex items-center justify-between gap-3">
-        {ideasDoc ? (
+        {ideasDoc || lineItems ? (
           <h2 className="text-sm font-semibold text-foreground">{sectionLabel}</h2>
         ) : (
           <label htmlFor={inputId} className="text-sm font-semibold text-foreground">
@@ -85,6 +112,14 @@ export function ReportTextSection({ text, value, edited, readOnly, onChange, onR
 
       {ideasDoc ? (
         <IdeasEditor value={ideasDoc} readOnly={readOnly} onChange={handleIdeasChange} />
+      ) : lineItems ? (
+        <LinesEditor
+          idPrefix={inputId}
+          label={sectionLabel}
+          items={lineItems}
+          readOnly={readOnly}
+          onChange={handleLinesChange}
+        />
       ) : (
         <>
           {isIdeas && (

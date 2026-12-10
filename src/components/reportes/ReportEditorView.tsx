@@ -1,17 +1,21 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-toastify'
 import {
   renderReportAction,
   saveReportTextAction,
+  saveSubastaTextAction,
   type ReportActionError,
+  type SaveTextResult,
 } from '@/app/actions/report-actions'
 import { Button } from '@/components/ui/button'
 import { useJobPolling } from '@/hooks/useJobPolling'
 import { periodLabel } from '@/lib/reportes/format'
+import { GOOGLE_LINE_SECTIONS } from '@/lib/reportes/lines-format'
 import { buildSendContext } from '@/lib/reportes/renders'
+import { SUBASTA_SECTION_KEY } from '@/lib/reportes/subasta-format'
 import type { ClientRecipients, Report, ReportText } from '@/lib/reportes/types'
 import { GenerationBlocker } from './GenerationBlocker'
 import { RenderResultModal } from './RenderResultModal'
@@ -19,10 +23,15 @@ import { ReportEditorHeader, type SaveState } from './ReportEditorHeader'
 import { ReportRenderHistory, type RenderHistoryItem } from './ReportRenderHistory'
 import { ReportTextSection } from './ReportTextSection'
 import { SendReportDialog } from './SendReportDialog'
+import { SubastaSection } from './SubastaSection'
 
 const SAVE_DEBOUNCE_MS = 800
 const RENDER_TTL_MS = 180_000
 const isActive = (r: RenderHistoryItem) => r.status === 'pending' || r.status === 'running'
+// Debounce slot of the manual auction section (it may have no report_texts row yet).
+const SUBASTA_SLOT = '__subasta'
+// The auction section goes where the render draws it: right before the readings.
+const SUBASTA_BEFORE_KEY = 'fortalezas'
 
 interface RenderPollRow {
   report_url: string | null
@@ -52,6 +61,8 @@ interface Props {
   recipients: ClientRecipients | null
   /** The recipients query failed: sending is blocked instead of showing "sin mail". */
   recipientsError?: boolean
+  /** `ad_accounts.platform` of the report's account; Google adds the list editors and the auction form. */
+  platform?: string | null
 }
 
 /**
@@ -68,14 +79,31 @@ export function ReportEditorView({
   periodReports,
   recipients,
   recipientsError = false,
+  platform = null,
 }: Props) {
   const router = useRouter()
   const editable = report.status === 'draft_ready'
+  const isGoogle = platform === 'google'
+  // Google's manual auction section has its own form, outside the AI sections.
+  const subastaRow = isGoogle ? initialTexts.find((t) => t.section_key === SUBASTA_SECTION_KEY) : undefined
+  const sectionTexts = useMemo(
+    () => (isGoogle ? initialTexts.filter((t) => t.section_key !== SUBASTA_SECTION_KEY) : initialTexts),
+    [isGoogle, initialTexts],
+  )
+  const subastaIndex = isGoogle
+    ? (() => {
+        const i = sectionTexts.findIndex((t) => t.section_key === SUBASTA_BEFORE_KEY)
+        return i === -1 ? sectionTexts.length : i
+      })()
+    : -1
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(initialTexts.map((t) => [t.id, t.edited_text ?? t.ai_text])),
   )
   const [edited, setEdited] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(initialTexts.map((t) => [t.id, t.edited_text !== null])),
+  )
+  const [subastaValue, setSubastaValue] = useState(() =>
+    subastaRow ? (subastaRow.edited_text ?? subastaRow.ai_text) : '',
   )
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [renders, setRenders] = useState(initialRenders)
@@ -101,15 +129,12 @@ export function ReportEditorView({
   // Latest value per section, so a flush on unmount sends what is in the textarea.
   const latest = useRef<Record<string, string>>(values)
 
-  const persist = useCallback(async (text: ReportText, value: string): Promise<boolean> => {
-    const next = value.trim() === '' || value === text.ai_text ? null : value
+  // Runs one save and folds it into the header's aggregated save state.
+  const track = useCallback(async (save: () => Promise<SaveTextResult>): Promise<boolean> => {
     inflight.current += 1
     setSaveState('saving')
     // A thrown action (network) must not leave the state stuck in "Guardando…".
-    const res = await saveReportTextAction(text.id, next).catch(() => ({
-      success: false as const,
-      error: undefined,
-    }))
+    const res = await save().catch(() => ({ success: false as const, error: undefined }))
     inflight.current -= 1
 
     if (!res.success) {
@@ -118,33 +143,60 @@ export function ReportEditorView({
       toast.error((res.error && SAVE_ERRORS[res.error]) ?? 'No se pudo guardar el cambio')
       return false
     }
-    setEdited((prev) => ({ ...prev, [text.id]: next !== null }))
     if (inflight.current === 0 && Object.keys(timers.current).length === 0) {
       setSaveState(failed.current ? 'error' : 'saved')
     }
     return true
   }, [])
 
-  function schedule(text: ReportText, value: string) {
-    latest.current[text.id] = value
-    setValues((prev) => ({ ...prev, [text.id]: value }))
+  const persist = useCallback(
+    async (text: ReportText, value: string): Promise<boolean> => {
+      const next = value.trim() === '' || value === text.ai_text ? null : value
+      const ok = await track(() => saveReportTextAction(text.id, next))
+      if (ok) setEdited((prev) => ({ ...prev, [text.id]: next !== null }))
+      return ok
+    },
+    [track],
+  )
+
+  // Saves one debounce slot: an AI section by id, or the auction form.
+  const persistSlot = useCallback(
+    (slot: string, value: string): Promise<boolean> => {
+      if (slot === SUBASTA_SLOT) return track(() => saveSubastaTextAction(report.id, value))
+      const text = initialTexts.find((t) => t.id === slot)
+      return text ? persist(text, value) : Promise.resolve(true)
+    },
+    [track, persist, initialTexts, report.id],
+  )
+
+  function scheduleSlot(slot: string, value: string) {
+    latest.current[slot] = value
     failed.current = false
     setSaveState('dirty')
 
-    clearTimeout(timers.current[text.id])
-    timers.current[text.id] = setTimeout(() => {
-      delete timers.current[text.id]
-      void persist(text, value)
+    clearTimeout(timers.current[slot])
+    timers.current[slot] = setTimeout(() => {
+      delete timers.current[slot]
+      void persistSlot(slot, value)
     }, SAVE_DEBOUNCE_MS)
+  }
+
+  function schedule(text: ReportText, value: string) {
+    setValues((prev) => ({ ...prev, [text.id]: value }))
+    scheduleSlot(text.id, value)
+  }
+
+  function scheduleSubasta(value: string) {
+    setSubastaValue(value)
+    scheduleSlot(SUBASTA_SLOT, value)
   }
 
   // Saves every pending debounce right now; false if any save failed.
   async function flushPending() {
-    const saves = Object.keys(timers.current).map((id) => {
-      clearTimeout(timers.current[id])
-      delete timers.current[id]
-      const text = initialTexts.find((t) => t.id === id)
-      return text ? persist(text, latest.current[id]) : Promise.resolve(true)
+    const saves = Object.keys(timers.current).map((slot) => {
+      clearTimeout(timers.current[slot])
+      delete timers.current[slot]
+      return persistSlot(slot, latest.current[slot])
     })
     return (await Promise.all(saves)).every(Boolean)
   }
@@ -207,16 +259,14 @@ export function ReportEditorView({
   // Leaving the page with a pending debounce must not drop the edit.
   useEffect(() => {
     const pending = timers.current
-    const texts = initialTexts
     const values = latest
     return () => {
-      for (const [id, timer] of Object.entries(pending)) {
+      for (const [slot, timer] of Object.entries(pending)) {
         clearTimeout(timer)
-        const text = texts.find((t) => t.id === id)
-        if (text) void persist(text, values.current[id])
+        void persistSlot(slot, values.current[slot])
       }
     }
-  }, [initialTexts, persist])
+  }, [persistSlot])
 
   // Same context the reports list builds, with this report's renders taken from
   // the live state (the one just finished is not in the server data).
@@ -266,6 +316,15 @@ export function ReportEditorView({
     setSendRenderId(result?.renderId ?? null)
   }
 
+  const subastaSection = isGoogle ? (
+    <SubastaSection
+      value={subastaValue}
+      clientName={report.account_name}
+      readOnly={!editable || rendering}
+      onChange={scheduleSubasta}
+    />
+  ) : null
+
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 text-foreground">
       <ReportEditorHeader
@@ -279,23 +338,29 @@ export function ReportEditorView({
         saveState={saveState}
       />
 
-      {initialTexts.length === 0 ? (
+      {sectionTexts.length === 0 ? (
         <p className="rounded-xl border border-border bg-card px-5 py-8 text-center text-sm text-muted-foreground">
           Este borrador todavía no tiene secciones de texto.
         </p>
       ) : (
-        initialTexts.map((text) => (
-          <ReportTextSection
-            key={text.id}
-            text={text}
-            value={values[text.id] ?? text.ai_text}
-            edited={edited[text.id] ?? false}
-            readOnly={!editable || rendering}
-            onChange={(v) => schedule(text, v)}
-            onRestore={() => schedule(text, text.ai_text)}
-            reportData={reportData}
-          />
-        ))
+        <>
+          {sectionTexts.map((text, index) => (
+            <Fragment key={text.id}>
+              {index === subastaIndex && subastaSection}
+              <ReportTextSection
+                text={text}
+                value={values[text.id] ?? text.ai_text}
+                edited={edited[text.id] ?? false}
+                readOnly={!editable || rendering}
+                onChange={(v) => schedule(text, v)}
+                onRestore={() => schedule(text, text.ai_text)}
+                reportData={reportData}
+                lineFormat={isGoogle && GOOGLE_LINE_SECTIONS.has(text.section_key)}
+              />
+            </Fragment>
+          ))}
+          {subastaIndex === sectionTexts.length && subastaSection}
+        </>
       )}
 
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">

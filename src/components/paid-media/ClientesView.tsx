@@ -13,9 +13,11 @@ import {
   cardVariants as _card,
 } from '@/app/components/Dashboard/data/dataProcessors'
 import { ClientDetailSheet } from './ClientDetailSheet'
+import { PlatformLogo, hasPlatformLogo } from '@/components/ui/platform-logo'
 import { normalizePersonName } from '@/lib/paid-media/names'
 import { formatBudget } from '@/lib/paid-media/format'
 import { buildHref, type ClientesFilters } from '@/lib/paid-media/filters'
+import type { PlatformCounts } from '@/lib/paid-media/platform'
 import type { AccountsWithReports } from '@/lib/paid-media/reports-presence'
 import {
   PLATFORM_BADGE_CLASS,
@@ -61,6 +63,8 @@ interface Props {
   clientOptions: ClientOption[]
   /** The filters `page.tsx` already applied server-side. */
   filters: ClientesFilters
+  /** Accounts per platform (unfiltered), for the PlatformSwitch counts. */
+  platformCounts: PlatformCounts
   /** Live count of deleted accounts, for the entry-point badge. */
   trashCount: number
   /** Optional, removable layer — see `reports-presence.ts`. */
@@ -85,6 +89,7 @@ export function ClientesView({
   pmNames,
   clientOptions,
   filters,
+  platformCounts,
   trashCount,
   accountsWithReports,
 }: Props) {
@@ -145,6 +150,7 @@ export function ClientesView({
         onApply={applyDraft}
         statuses={clientStatuses}
         operators={operators}
+        platformCounts={platformCounts}
         total={groups.length}
       />
 
@@ -200,15 +206,31 @@ export function ClientesView({
                       <td className="px-5 py-3.5">
                         <div className="flex flex-wrap gap-1.5">
                           {group.accounts.length === 0 && <span className="text-muted-foreground">—</span>}
-                          {group.accounts.map((account) => (
-                            <span
-                              key={account.id}
-                              title={`${account.name}${statusLabel(account.management_status) ? ` — ${statusLabel(account.management_status)}` : ''}`}
-                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${PLATFORM_BADGE_CLASS[account.platform]}`}
-                            >
-                              {PLATFORM_LABEL[account.platform]}
-                            </span>
-                          ))}
+                          {/* Logos only, no account names: the detail sheet
+                              lists each account. Platforms without a mark
+                              (TikTok, LinkedIn) keep the text badge. */}
+                          {group.accounts.map((account) => {
+                            const title = `${account.name}${statusLabel(account.management_status) ? ` · ${statusLabel(account.management_status)}` : ''}`
+                            return hasPlatformLogo(account.platform) ? (
+                              <span
+                                key={account.id}
+                                role="img"
+                                aria-label={`${PLATFORM_LABEL[account.platform]}: ${title}`}
+                                title={title}
+                                className="inline-flex size-6 items-center justify-center rounded-md bg-secondary"
+                              >
+                                <PlatformLogo platform={account.platform} className="size-3.5" />
+                              </span>
+                            ) : (
+                              <span
+                                key={account.id}
+                                title={title}
+                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${PLATFORM_BADGE_CLASS[account.platform]}`}
+                              >
+                                {PLATFORM_LABEL[account.platform]}
+                              </span>
+                            )
+                          })}
                         </div>
                       </td>
                       <td className="px-5 py-3.5 text-muted-foreground">{clientStatusLabel(group.status) ?? '—'}</td>

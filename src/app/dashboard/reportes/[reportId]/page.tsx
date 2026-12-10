@@ -66,7 +66,8 @@ export default async function ReportEditorPage({
       .eq('period_year', report.period_year)
       .eq('period_month', report.period_month)
       .eq('report_type', 'complete'),
-    supabase.from('ad_accounts').select('client_id').eq('id', report.account_id).maybeSingle(),
+    // platform: Google drafts get the list editors and the manual auction form.
+    supabase.from('ad_accounts').select('client_id, platform').eq('id', report.account_id).maybeSingle(),
   ])
   const childErr =
     textsRes.error ?? versionsRes.error ?? rendersRes.error ?? periodRes.error ?? accountRes.error
@@ -111,6 +112,7 @@ export default async function ReportEditorPage({
       periodReports={(periodRes.data ?? []) as unknown as Report[]}
       recipients={recipients}
       recipientsError={recipientsError}
+      platform={(accountRes.data?.platform as string | null | undefined) ?? null}
     />
   )
 }

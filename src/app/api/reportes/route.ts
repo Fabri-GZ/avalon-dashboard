@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireReportsAccess } from '@/lib/reportes/auth'
 import { postToN8n } from '@/lib/reportes/dispatch'
+import { isReportPlatform, reportWebhook, type ReportPlatform } from '@/lib/reportes/webhooks'
 import { supabaseAdmin } from '@/app/utils/supabase/admin'
 import type {
   DraftsWebhookPayload,
@@ -98,25 +99,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Cuenta inexistente' }, { status: 400 })
   }
 
-  // Belt-and-suspenders (D7): la UI ya deshabilita "Generar" para cuentas que
-  // no son de Meta, pero un botón deshabilitado es UI, no una restricción real.
-  if (account.platform !== 'meta') {
+  // Belt-and-suspenders (D7): la UI ya deshabilita "Generar" para plataformas
+  // sin pipeline, pero un botón deshabilitado es UI, no una restricción real.
+  const platform = account.platform
+  if (!isReportPlatform(platform)) {
     return NextResponse.json(
-      { error: 'El pipeline de reportes solo soporta cuentas de Meta por ahora' },
+      { error: 'El pipeline de reportes solo soporta cuentas de Meta y Google por ahora' },
       { status: 400 },
     )
   }
 
   if (reportType === 'complete') {
-    return enqueueComplete({ account, year, month, userId: user.id, confirmRegenerate })
+    return enqueueComplete({ account: { ...account, platform }, year, month, userId: user.id, confirmRegenerate })
   }
 
-  const webhookUrl = process.env.N8N_REPORTES_WEBHOOK_URL
+  const { url: webhookUrl, envName } = reportWebhook('summary', platform)
   if (!webhookUrl) {
-    return NextResponse.json(
-      { error: 'Reportes no configurado (falta N8N_REPORTES_WEBHOOK_URL)' },
-      { status: 503 },
-    )
+    return NextResponse.json({ error: `Reportes no configurado (falta ${envName})` }, { status: 503 })
   }
 
   // Upsert idempotente por (account_id, year, month, report_type, version): el
@@ -183,6 +182,7 @@ interface CompleteArgs {
     primary_action_type: string | null
     results_config: DraftsWebhookPayload['account']['results_config']
     client_id: string | null
+    platform: ReportPlatform
   }
   year: number
   month: number
@@ -202,12 +202,9 @@ async function enqueueComplete({ account, year, month, userId, confirmRegenerate
     )
   }
 
-  const webhookUrl = process.env.N8N_REPORTES_DRAFTS_WEBHOOK_URL
+  const { url: webhookUrl, envName } = reportWebhook('drafts', account.platform)
   if (!webhookUrl) {
-    return NextResponse.json(
-      { error: 'Reportes no configurado (falta N8N_REPORTES_DRAFTS_WEBHOOK_URL)' },
-      { status: 503 },
-    )
+    return NextResponse.json({ error: `Reportes no configurado (falta ${envName})` }, { status: 503 })
   }
 
   const { data: client } = await supabaseAdmin

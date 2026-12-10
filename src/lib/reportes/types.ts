@@ -70,11 +70,24 @@ export interface GenerateReportRequest {
 
 // Config opt-in del modo "resultados de campaña" (ad_accounts.results_config).
 // La DB valida solo la forma; el vocabulario de indicadores vive en compute.js.
-export interface ResultsConfig {
+export interface CampaignResultsConfig {
   mode: 'campaign_results';
   primaryIndicator: string;
   secondaryIndicators?: string[];
 }
+
+// Google: conversion actions picked in the account sheet. Indicators are
+// resource names (`customers/<cid>/conversionActions/<id>`); `labels` holds the
+// exact report name the UI showed for the primary and every secondary, so n8n
+// never has to guess one. Null config = traffic-only report.
+export interface ConversionActionResultsConfig {
+  mode: 'conversion_action';
+  primaryIndicator: string;
+  secondaryIndicators: string[];
+  labels: Record<string, string>;
+}
+
+export type ResultsConfig = CampaignResultsConfig | ConversionActionResultsConfig;
 
 // Fila de ad_accounts que viaja al webhook de n8n. snake_case a propósito:
 // misma clave en la DB, en el payload y en raw.account dentro de compute.js.
@@ -236,6 +249,10 @@ export interface AccountOption {
   business_name?: string | null;
   platform: Platform;
   client_id: string | null; // complete reports need a client (recipients live there)
+  client_name?: string | null; // legacy free-text name, fallback label for the client group
+  // Google only: a primary conversion is configured. False makes Generar ask
+  // for one first (S3); Meta ignores it.
+  hasPrimaryConversion?: boolean;
 }
 
 // Filtro de estado del topbar.
@@ -258,4 +275,12 @@ export interface AccountRow {
   /** Most recent finished render of any complete version, with its version.
    *  Drives "Ver reporte final" and "Enviar al cliente". */
   latestDoneRender: { report: Report; render: ReportRenderSummary } | null;
+}
+
+// Grupo del historial: una "carpeta" por cliente con sus cuentas. Las cuentas
+// sin `client_id` van juntas en un grupo "Sin cliente" al final.
+export interface ReportClientGroup {
+  key: string; // client_id, or '' for the "Sin cliente" group
+  name: string;
+  rows: AccountRow[];
 }
