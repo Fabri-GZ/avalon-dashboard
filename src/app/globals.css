@@ -49,6 +49,11 @@
   from { opacity: 1; }
   to   { opacity: 0; }
 }
+/* A row added to an editable list (report draft editor). */
+@keyframes rowIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
 
 @layer utilities {
   .tab-content-enter        { animation: tabFadeIn 0.18s ease-out both; }
@@ -57,6 +62,10 @@
   .animate-sheet-fade       { animation: sheetFadeIn 0.5s ease-out both; }
   .animate-sheet-fade-out   { animation: sheetFadeOut 0.18s ease-in both; }
   .animate-backdrop-out     { animation: backdropFadeOut 0.22s ease-in both; }
+  .animate-row-in           { animation: rowIn 200ms ease-in-out both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-row-in { animation: none; }
 }
 
 /* Themed thin scrollbar — matches design tokens, light + dark. */

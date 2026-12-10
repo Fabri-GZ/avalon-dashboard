@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'react-toastify'
 import {
   renderReportAction,
@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { useJobPolling } from '@/hooks/useJobPolling'
 import { periodLabel } from '@/lib/reportes/format'
 import { GOOGLE_LINE_SECTIONS } from '@/lib/reportes/lines-format'
+import { READING_SECTIONS } from '@/lib/reportes/reading-format'
 import { buildSendContext } from '@/lib/reportes/renders'
 import { SUBASTA_SECTION_KEY } from '@/lib/reportes/subasta-format'
 import type { ClientRecipients, Report, ReportText } from '@/lib/reportes/types'
@@ -22,6 +23,7 @@ import { RenderResultModal } from './RenderResultModal'
 import { ReportEditorHeader, type SaveState } from './ReportEditorHeader'
 import { ReportRenderHistory, type RenderHistoryItem } from './ReportRenderHistory'
 import { ReportTextSection } from './ReportTextSection'
+import { NumberedSection } from './SectionChrome'
 import { SendReportDialog } from './SendReportDialog'
 import { SubastaSection } from './SubastaSection'
 
@@ -316,17 +318,48 @@ export function ReportEditorView({
     setSendRenderId(result?.renderId ?? null)
   }
 
-  const subastaSection = isGoogle ? (
-    <SubastaSection
-      value={subastaValue}
-      clientName={report.account_name}
+  // Blocks in report order, each numbered: the auction form goes before the
+  // readings, and Google's fortalezas + oportunidades share one "Lecturas" block.
+  type Block =
+    | { kind: 'text'; text: ReportText }
+    | { kind: 'subasta' }
+    | { kind: 'readings'; texts: ReportText[] }
+  const blocks: Block[] = []
+  sectionTexts.forEach((text, index) => {
+    if (index === subastaIndex) blocks.push({ kind: 'subasta' })
+    const last = blocks[blocks.length - 1]
+    if (isGoogle && READING_SECTIONS.has(text.section_key)) {
+      if (last?.kind === 'readings') last.texts.push(text)
+      else blocks.push({ kind: 'readings', texts: [text] })
+    } else {
+      blocks.push({ kind: 'text', text })
+    }
+  })
+  if (subastaIndex === sectionTexts.length) blocks.push({ kind: 'subasta' })
+
+  const summary = {
+    sections: sectionTexts.length + (isGoogle ? 1 : 0),
+    edited: sectionTexts.filter((t) => edited[t.id]).length,
+    manualPending: isGoogle && subastaValue.trim() === '' ? 1 : 0,
+  }
+
+  const textSection = (text: ReportText, extra: { number?: string; reading?: 'success' | 'warning' }) => (
+    <ReportTextSection
+      key={text.id}
+      text={text}
+      value={values[text.id] ?? text.ai_text}
+      edited={edited[text.id] ?? false}
       readOnly={!editable || rendering}
-      onChange={scheduleSubasta}
+      onChange={(v) => schedule(text, v)}
+      onRestore={() => schedule(text, text.ai_text)}
+      reportData={reportData}
+      lineFormat={isGoogle && GOOGLE_LINE_SECTIONS.has(text.section_key)}
+      {...extra}
     />
-  ) : null
+  )
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 text-foreground">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-9 text-foreground">
       <ReportEditorHeader
         accountName={report.account_name}
         year={report.period_year}
@@ -336,6 +369,8 @@ export function ReportEditorView({
         currentId={report.id}
         editable={editable}
         saveState={saveState}
+        platform={platform}
+        summary={summary}
       />
 
       {sectionTexts.length === 0 ? (
@@ -343,24 +378,34 @@ export function ReportEditorView({
           Este borrador todavía no tiene secciones de texto.
         </p>
       ) : (
-        <>
-          {sectionTexts.map((text, index) => (
-            <Fragment key={text.id}>
-              {index === subastaIndex && subastaSection}
-              <ReportTextSection
-                text={text}
-                value={values[text.id] ?? text.ai_text}
-                edited={edited[text.id] ?? false}
-                readOnly={!editable || rendering}
-                onChange={(v) => schedule(text, v)}
-                onRestore={() => schedule(text, text.ai_text)}
-                reportData={reportData}
-                lineFormat={isGoogle && GOOGLE_LINE_SECTIONS.has(text.section_key)}
-              />
-            </Fragment>
-          ))}
-          {subastaIndex === sectionTexts.length && subastaSection}
-        </>
+        blocks.map((block, index) => {
+          const number = String(index + 1).padStart(2, '0')
+          if (block.kind === 'subasta') {
+            return (
+              <NumberedSection key="subasta" number={number}>
+                <SubastaSection
+                  value={subastaValue}
+                  clientName={report.account_name}
+                  readOnly={!editable || rendering}
+                  onChange={scheduleSubasta}
+                />
+              </NumberedSection>
+            )
+          }
+          if (block.kind === 'readings') {
+            return (
+              <NumberedSection key={block.texts[0].id} number={number}>
+                <div className="space-y-4">
+                  <h2 className="font-poppins text-lg font-semibold text-foreground">Lecturas del mes</h2>
+                  {block.texts.map((text) =>
+                    textSection(text, { reading: text.section_key === 'fortalezas' ? 'success' : 'warning' }),
+                  )}
+                </div>
+              </NumberedSection>
+            )
+          }
+          return textSection(block.text, { number })
+        })
       )}
 
       <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -368,7 +413,7 @@ export function ReportEditorView({
           Revisaste el borrador. Al generar se congela el texto actual y se publica el reporte final.
         </p>
         <Button
-          className="h-9 w-full shrink-0 text-sm font-bold sm:w-auto"
+          className="h-10 w-full shrink-0 text-sm font-bold sm:w-auto"
           disabled={renderDisabled}
           onClick={handleRender}
         >

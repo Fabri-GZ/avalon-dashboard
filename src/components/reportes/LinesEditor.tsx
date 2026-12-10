@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { LuPlus, LuX } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
 
@@ -21,12 +22,15 @@ interface Props {
 
 /** One input per "- item" line of a Google report section; the markup is never shown. */
 export function LinesEditor({ idPrefix, label, items, onChange, readOnly }: Props) {
+  // Rows from this index on were added in this visit: only they play the entry animation.
+  const [addedFrom, setAddedFrom] = useState(Infinity)
+
   return (
     <div className="space-y-2">
       {items.map((item, index) => {
         const id = `${idPrefix}-${index}`
         return (
-          <div key={id} className="flex items-start gap-2">
+          <div key={id} className={`flex items-start gap-2 ${index >= addedFrom ? 'animate-row-in' : ''}`}>
             <span aria-hidden="true" className="mt-[15px] size-1.5 shrink-0 rounded-full bg-primary/60" />
             <label htmlFor={id} className="sr-only">
               {label}, punto {index + 1}
@@ -61,7 +65,10 @@ export function LinesEditor({ idPrefix, label, items, onChange, readOnly }: Prop
           size="sm"
           variant="ghost"
           className={`text-muted-foreground ${HOVER_PRIMARY}`}
-          onClick={() => onChange([...items, ''])}
+          onClick={() => {
+            setAddedFrom((prev) => Math.min(prev, items.length))
+            onChange([...items, ''])
+          }}
         >
           <LuPlus /> Agregar punto
         </Button>
