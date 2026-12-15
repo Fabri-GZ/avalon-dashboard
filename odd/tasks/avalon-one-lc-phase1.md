@@ -1,0 +1,42 @@
+# Avalon One: Línea de Crédito, phase 1 (client order form)
+
+Objective: Línea de Crédito clients log in, keep their accounts and billing data, and submit orders (one or more account lines) from a form; on submit they see a short thank-you and an n8n webhook fires. Phases 2 (Roxy: payment, receipt, approval) and 3 (Eros: load per agency) are out of scope here.
+Branch: `feat/avalon-one-lc-phase1` (not created yet) · Delivery: ask-on-risk · Test runner: none in repo, checks are `npx tsc --noEmit`, `npx eslint <files>`, `npx next build`, plus browser checks.
+References: vault `02-Avalon/avalon-one-eros.md`, `02-Avalon/linea-credito-respuestas-2026-10-19.md`; Eros prototype https://avalon-web-7dd8f.web.app/ (email-gated, review before the form UI); sample spreadsheets BUSINESS - SYNERA and BUSINESS - LEXUP (structure only, real client PII, never copy their data).
+
+## Specs
+
+- **S1 Client form.** "primero armar el formulario para que el cliente complete su informacion, y el pedido que quiere". The client account must not see unfinished sections. Ends with a short thank-you: "al cliente le decimos nada mas q ya recibimos su peticion", then fires a webhook to n8n.
+- **S2 Accounts separate from paid media.** "ad_accounts, es de paid media, y existe gente que tiene linea de credito, sin paid media, y al reves ... para mi es mejor ad_accounts se queda como esta, y hacemos una tabla, q no sea entidad debil ni nada, que se relacione con ad_accounts, parcialmente, entonces no existe una relacion real obligatoria, sino q puede existir un cliente que tenga linea de credito, y tmb tenga paidmedia". `ad_accounts` is not altered. New table `lc_ad_accounts` with its own id and an optional nullable link to `ad_accounts(id)`.
+- **S3 Billing entities.** `lc_billing_entities` per client (CUIT, razón social, condición frente al IVA as a fixed list). Each LC account has a default entity, overridable per order line (observed in LexUp: same account, different razón social across orders).
+- **S4 Orders and lines.** `lc_orders` header (client, created by, date, status pendiente | pagado | cargado | cancelado) and `lc_order_items`, one per account: operation (alta y carga | carga | quita de saldo | traspaso), LC account or new-account data for an alta, amount, currency, detail, billing entity, destination account for a traspaso. "Cancelada" is a status, not an operation.
+- **S5 Platform fields.** Alta asks name, BM (Meta) or BC (TikTok), time zone and currency; TikTok also asks category, email and website. Time zone: "GMT-3 por default, pero creo q no nivel bd, sino a nivel ui del formulario" (no DB default; the column stores the chosen value).
+- **S6 Agency is internal.** The agency column (PHD, IPG, Strike, Neuronal, Dentsu, ...) exists only for Avalon staff and is never readable by the client role.
+- **S7 Role `lc_client`.** Permissions are per role; LC clients get only the LC sections. RLS limits every LC table to the client's own rows.
+
+- **S8 Staff-owned data, client picks.** Roxy and Eros send an Excel, it is seeded "normalizando y sacando duplicados primero", they review and add what is missing. The client gets a pre-created login with an email they give, and picks accounts and billing data with autocomplete text inputs like kiafa-facturacion (addresses and administraciones). Platforms: Meta and TikTok only for now.
+
+Assumptions (to confirm): time zone stored as IANA name (`America/Argentina/Buenos_Aires`, shown as GMT-3), same format as `ad_accounts.timezone_name`; fee, IVA, invoice and receipt belong to phase 2.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S2-S6, S8 | inline | applied to production 2026-12-15 (verified: 8 tables with RLS, 13 policies, anon cannot execute lc_submit_order) | uncommitted |
+| T2 | S7 | inline | roles + helpers written (in T1 files); `section_permissions` rows wait for T3 section keys | uncommitted |
+| T3 | S1, S3-S5 | inline | pending: review Eros prototype, then client form UI (accounts, billing data, order with lines) | - |
+| T4 | S1 | inline | pending: thank-you screen + webhook to n8n (n8n workflow designed with Fabri first) | - |
+| T5 | S8 | inline | blocked: waiting for the Excel from Roxy and Eros; normalize, dedupe, seed | - |
+
+Risk notes: T1 and T2 touch RLS and roles (item 2, security): independent verifier after their checks. New tables only, `ad_accounts` untouched.
+
+## Log
+
+- L1 (2026-12-15, Fabri, original request): "mi idea hoy es ver que tenemos guardado, todo el contexto, q decisiones tomamos, y arrancar a migrar hacia la bd en supabase ... primero armar el formulario para que el cliente complete su informacion, y el pedido que quiere"
+- L2 (2026-12-15): decisions: Roxy handles payment ("como pagar tenes razon mejor q roxy se encargue de esa parte"), invoicing from the system deferred ("lo tengo que charlar con nico, xq o meto facturacion, o meto otro proyecto, el PMO"), the load print goes to the client by mail only.
+- L3 (2026-12-15): model proposed from the two sample spreadsheets. Fabri: "zona horaria hacemos GMT-3 por default, pero creo q no nivel bd, sino a nivel ui del formulario ... ad_accounts se queda como esta, y hacemos una tabla ... que se relacione con ad_accounts, parcialmente ... el resto de tablas si me parecen bien". Verified `ad_accounts.id` is text (platform account id) with `platform` and nullable `client_id`, so the optional link is `lc_ad_accounts.ad_account_id text null references ad_accounts(id) on delete set null`.
+- L4 (2026-12-15): Fabri: "si ese formato esta bien" (IANA time zone confirmed). "mi idea es que de eso se encargue roxy y eros, primero me pasan un excel con los clientes que tienen, con los datos, aplicamos un seedeo de ese excel q tengan hacia la db (normalizando y sacando duplicados primero), y ellos revisan y agregan los q falten, pero el cliente solo tiene q tener una cuenta ya creada, con un mail que me den, entran, tocan q quieren cargar, y les damos opciones de autocompletado en un input text, similar a como hicimos en kiafa-facturacion con el tema de las direcciones y administraciones ... por ahora metemos solo meta y tiktok, dsps preguntamos q mas necesitan". Consequences: client role only reads its accounts and billing entities (no insert); an alta line carries the new account's data and staff creates the `lc_ad_accounts` row when it is loaded; new task for the Excel seed. Found in DB: `user_profiles` has `role` + `client_id` (RLS anchor). Agency goes to an internal table, since RLS cannot hide a single column.
+- L5 (2026-12-15): proposed `lc_clients` (payment_mode prepago/postpago), `spend_limit` column on `lc_ad_accounts`, `lc_fees` per client and platform, logic deferred to phases 2-3. Fabri: "esta bien, dale,el excel les pido q tenga eso, supongo q lo tiene, pero bueno, me cierra asi".
+- L6 (2026-12-15): branch `feat/avalon-one-lc-phase1` created. Written, NOT applied: `supabase/migrations/20261215_001_lc_roles.sql` (role check widened with lc_client and lc_staff, helpers `is_lc_staff()`, `lc_user_client_id()`) and `20261215_002_lc_schema.sql` (8 tables, composite (id, client_id) FKs, staff-all and client-select policies, RPC `lc_submit_order(p_items, p_notes)` as the only client write path). Checked in PGlite 0.2 with Supabase stubs (scratchpad `pglite/test.mjs`, outside the repo): 26/26 pass, written after the SQL (no RED, new schema). Independent security verifier launched (risk item 2).
+- L7 (2026-12-15): verifier: no blockers in the migrations. Checked live DB: `user_profiles` UPDATE is column-restricted to avatar_url, full_name, phone (no self role escalation), live roles all in the new list, PG 17.6. Fixed: `lc_clients.notes` removed (client could read it), alta CHECK requires timezone + currency (+ 3 TikTok fields) and caps size, `amount <> 'NaN'`, archived accounts/entities rejected in `lc_submit_order`, notes/detail capped at 2000, `lc_fees` restrict, `drop constraint if exists`. Also `get_user_client_id()` now returns null for `lc_client` (it feeds CRM/chatbot policies without a role check; no lc_client users exist yet, so no current user changes: risk item 3 noted). PGlite: 33/33 pass.
+- L8 (2026-12-15): Fabri: "ahi lei las 2 migraciones, podes aplicarlas en produccion estan todo bien x lo q lei". Both applied with apply_migration, success; verified live. Vault note `02-Avalon/avalon-one-lc-fase1-db.md` written. Next: T3 UI design by Fabri on 2026-12-16 (Mac, Claude Design).
