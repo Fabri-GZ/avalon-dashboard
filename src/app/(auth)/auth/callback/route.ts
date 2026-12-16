@@ -33,14 +33,15 @@ export async function GET(request: NextRequest) {
   }
 
   // A user that already has a role other than client_user never goes through
-  // onboarding: completing it would turn them into a client_user.
-  const { data: currentProfile } = await supabase
+  // onboarding: completing it would turn them into a client_user. When the
+  // profile cannot be read, /dashboard checks it again and decides.
+  const { data: currentProfile, error: profileError } = await supabase
     .from('user_profiles')
     .select('role')
     .eq('id', user.id)
     .maybeSingle();
 
-  if (currentProfile && currentProfile.role !== 'client_user') {
+  if (profileError || (currentProfile && currentProfile.role !== 'client_user')) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
