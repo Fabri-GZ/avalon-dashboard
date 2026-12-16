@@ -1,7 +1,7 @@
 # Avalon One: Línea de Crédito, phase 1 (client order form)
 
 Objective: Línea de Crédito clients log in, keep their accounts and billing data, and submit orders (one or more account lines) from a form; on submit they see a short thank-you and an n8n webhook fires. Phases 2 (Roxy: payment, receipt, approval) and 3 (Eros: load per agency) are out of scope here.
-Branch: `feat/avalon-one-lc-phase1` (not created yet) · Delivery: ask-on-risk · Test runner: none in repo, checks are `npx tsc --noEmit`, `npx eslint <files>`, `npx next build`, plus browser checks.
+Branch: `feat/avalon-one-lc-phase1` · Delivery: ask-on-risk · Test runner: none in repo, checks are `npx tsc --noEmit`, `npx eslint <files>`, `npx next build`, plus browser checks.
 References: vault `02-Avalon/avalon-one-eros.md`, `02-Avalon/linea-credito-respuestas-2026-10-19.md`; Eros prototype https://avalon-web-7dd8f.web.app/ (email-gated, review before the form UI); sample spreadsheets BUSINESS - SYNERA and BUSINESS - LEXUP (structure only, real client PII, never copy their data).
 
 ## Specs
@@ -16,17 +16,20 @@ References: vault `02-Avalon/avalon-one-eros.md`, `02-Avalon/linea-credito-respu
 
 - **S8 Staff-owned data, client picks.** Roxy and Eros send an Excel, it is seeded "normalizando y sacando duplicados primero", they review and add what is missing. The client gets a pre-created login with an email they give, and picks accounts and billing data with autocomplete text inputs like kiafa-facturacion (addresses and administraciones). Platforms: Meta and TikTok only for now.
 
+- **S9 Order UI (design approved 2026-12-15).** Two client screens: "Nuevo pedido" (default) and "Mis pedidos". One page, one large card per account (no wizard), desktop first and usable on mobile. Card: operation tabs (Carga, Quita de saldo, Traspaso, Alta y carga), account autocomplete limited to the client accounts, amount with currency from the account, "Detalle", "Eliminar el BM / BC de esta cuenta" for existing accounts, and billing as Razón social (autocomplete of saved ones) + CUIT + Condición frente al IVA: "si escriben una razon social q ya tenemos guardada, q automaticamente le escriba el cuit, y sino se genera una nueva dupla". Fields come from the sheet: "Cuenta Carga Divisa BM / BC Eliminar BM Plataforma Detalle Categoria (tiktok) Mail (tiktok) WEB (tiktok) Zona Horaria CUIT Razon social Condicion frente al IVA". Right panel: context of the focused card (account data, last loads, repeat last amount), aligned with card 01 and sticky. Bottom bar with "A cargar" totals per currency (cargas and altas only). Review on the same page, then thank-you. Dropdowns copy `PlatformSwitch`, checkbox copies `CheckBox`, BM / BC numeric only, time zones for AR, UY, BR, CL, CO, PE, MX, US, ES, AE. Error copy: "usaria ingresá no poné", "el cuit debe tener 11 numeros". Formatted inputs keep the caret ("si quiero escribir de 102.000 a 101.000 rapido, termino escribiendo 100.001"). Prototype: vault `02-Avalon/Diseño/lc-fase1/`.
+
 Assumptions (to confirm): time zone stored as IANA name (`America/Argentina/Buenos_Aires`, shown as GMT-3), same format as `ad_accounts.timezone_name`; fee, IVA, invoice and receipt belong to phase 2.
 
 ## Tasks
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S2-S6, S8 | inline | applied to production 2026-12-15 (verified: 8 tables with RLS, 13 policies, anon cannot execute lc_submit_order) | uncommitted |
-| T2 | S7 | inline | roles + helpers written (in T1 files); `section_permissions` rows wait for T3 section keys | uncommitted |
-| T3 | S1, S3-S5 | inline | pending: review Eros prototype, then client form UI (accounts, billing data, order with lines) | - |
+| T1 | S2-S6, S8 | inline | applied to production 2026-12-15 (verified: 8 tables with RLS, 13 policies, anon cannot execute lc_submit_order) | 96b7936 |
+| T2 | S7 | inline | roles + helpers applied (in T1 files); pending: `section_permissions` rows and `lc_client` / `lc_staff` in `permissions.ts` | 96b7936 |
+| T3 | S1, S3-S5, S9 | inline | design approved in a live prototype (dark + light), implementation next on this branch | - |
 | T4 | S1 | inline | pending: thank-you screen + webhook to n8n (n8n workflow designed with Fabri first) | - |
 | T5 | S8 | inline | blocked: waiting for the Excel from Roxy and Eros; normalize, dedupe, seed | - |
+| T6 | S9 | inline | pending: migration for "Eliminar BM" and new billing entities from the client (risk item 1 and 2: verifier) | - |
 
 Risk notes: T1 and T2 touch RLS and roles (item 2, security): independent verifier after their checks. New tables only, `ad_accounts` untouched.
 
@@ -40,3 +43,5 @@ Risk notes: T1 and T2 touch RLS and roles (item 2, security): independent verifi
 - L6 (2026-12-15): branch `feat/avalon-one-lc-phase1` created. Written, NOT applied: `supabase/migrations/20261215_001_lc_roles.sql` (role check widened with lc_client and lc_staff, helpers `is_lc_staff()`, `lc_user_client_id()`) and `20261215_002_lc_schema.sql` (8 tables, composite (id, client_id) FKs, staff-all and client-select policies, RPC `lc_submit_order(p_items, p_notes)` as the only client write path). Checked in PGlite 0.2 with Supabase stubs (scratchpad `pglite/test.mjs`, outside the repo): 26/26 pass, written after the SQL (no RED, new schema). Independent security verifier launched (risk item 2).
 - L7 (2026-12-15): verifier: no blockers in the migrations. Checked live DB: `user_profiles` UPDATE is column-restricted to avatar_url, full_name, phone (no self role escalation), live roles all in the new list, PG 17.6. Fixed: `lc_clients.notes` removed (client could read it), alta CHECK requires timezone + currency (+ 3 TikTok fields) and caps size, `amount <> 'NaN'`, archived accounts/entities rejected in `lc_submit_order`, notes/detail capped at 2000, `lc_fees` restrict, `drop constraint if exists`. Also `get_user_client_id()` now returns null for `lc_client` (it feeds CRM/chatbot policies without a role check; no lc_client users exist yet, so no current user changes: risk item 3 noted). PGlite: 33/33 pass.
 - L8 (2026-12-15): Fabri: "ahi lei las 2 migraciones, podes aplicarlas en produccion estan todo bien x lo q lei". Both applied with apply_migration, success; verified live. Vault note `02-Avalon/avalon-one-lc-fase1-db.md` written. Next: T3 UI design by Fabri on 2026-12-16 (Mac, Claude Design).
+- L9 (2026-12-15): UI rounds on a Claude Design canvas (https://claude.ai/artifact/FB5zo6rRp4nana9pmi9T8D). Fabri: "me gusta mas el diseño de la B, pero el resumen lateral no me dice nada, el diseño A es muy monotono, podriamos poner svgs en vez de chips". Then "hagamos que sea una prueba en vivo". Billing and sheet fields (S9). Caret bug fixed in the prototype. Light version: "ahora armemos la version light".
+- L10 (2026-12-15): DB gaps found from S9 (T6): no column for "Eliminar BM" (proposed `lc_order_items.remove_business_manager boolean not null default false`, meaning to confirm with Eros), and `lc_submit_order` only takes an existing `billing_entity_id` while the client cannot write `lc_billing_entities` (proposed: item may carry `{legal_name, cuit, vat_condition}`, the RPC upserts by `(client_id, cuit)` and reuses the existing entity when the CUIT exists). Next: implement T3 on this branch (2026-12-16, Mac), handoff in vault `00-Inbox/handoff-lc-fase1-ui.md`.
