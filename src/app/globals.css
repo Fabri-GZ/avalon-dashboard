@@ -127,6 +127,7 @@ body {
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-text: var(--primary-text);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -182,6 +183,7 @@ body {
   --popover: #fff;
   --popover-foreground: #161619;
   --primary: #a047ff; 
+  --primary-text: #7a1fe0; /* violeta legible como texto chico */
   --primary-foreground: #fff;
   --secondary: #f4f1f8; /* gris muy claro */
   --secondary-foreground: #161619;
@@ -230,6 +232,7 @@ body {
   --popover: #111116;
   --popover-foreground: #f8f8f8;
   --primary: #a047ff;
+  --primary-text: #c9a2ff;
   --primary-foreground: #fff;
   --secondary: #212129;
   --secondary-foreground: #f8f8f8;

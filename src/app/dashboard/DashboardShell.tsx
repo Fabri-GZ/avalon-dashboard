@@ -12,7 +12,10 @@ import { DashboardErrorBoundary } from "./DashboardErrorBoundary";
 import { createClient } from "@/app/utils/supabase/client";
 import type { Role } from "@/lib/permissions";
 import { requiredSectionFor, defaultRouteForRole } from "@/lib/permissions";
+import { clearOrderDraft } from "@/lib/linea-credito/draft";
 import { useEffect } from "react";
+
+const LOGIN_HREF = "/login";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -26,8 +29,8 @@ interface DashboardShellProps {
 function ShellInner({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { dataLoading, allowedSections, userRole } = useDashboardData();
-  const { sidebarOpen, setSidebarOpen } = useDashboardUI();
+  const { dataLoading, allowedSections, userRole, userId } = useDashboardData();
+  const { sidebarOpen, setSidebarOpen, confirmLeave } = useDashboardUI();
 
   useEffect(() => {
     if (!userRole || !allowedSections) return;
@@ -43,11 +46,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   // global one to avoid the "doble header" feel and reclaim vertical space.
   const isPmClientRoute = /^\/dashboard\/pm\/[^/]+$/.test(pathname);
 
-  const handleLogout = async () => {
+  // Línea de Crédito pages carry their own title, as in their design.
+  const hasOwnTitle = pathname.startsWith("/dashboard/linea-credito");
+
+  const logout = async () => {
+    clearOrderDraft(userId);
     const supabase = createClient();
     await supabase.auth.signOut();
-    router.push("/login");
+    router.push(LOGIN_HREF);
   };
+
+  const handleLogout = () => confirmLeave(LOGIN_HREF, logout);
 
   return (
     <div className="min-h-screen bg-secondary lg:flex flex-row">
@@ -70,7 +79,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       <div className="w-full">
         {!isPmClientRoute && (
           <Suspense>
-            <DashboardHeader />
+            <DashboardHeader mobileOnly={hasOwnTitle} />
           </Suspense>
         )}
 

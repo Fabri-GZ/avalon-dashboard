@@ -28,7 +28,12 @@ function resolveTitle(pathname: string | null, activeSection: string): string {
   return navigation.find((item: { id: string; name: string }) => item.id === activeSection)?.name ?? "";
 }
 
-const DashboardHeader = () => {
+interface Props {
+  /** For pages with their own title: only the bar with the menu button stays, on mobile. */
+  mobileOnly?: boolean;
+}
+
+const DashboardHeader = ({ mobileOnly = false }: Props) => {
   const { activeSection, setSidebarOpen } = useDashboardUI();
   const pathname = usePathname();
   const [dateRange, setDateRange] = useDateRangeParam<SectionDateRange>(SECTION_RANGES, '30d');
@@ -36,7 +41,7 @@ const DashboardHeader = () => {
   const displayTitle = resolveTitle(pathname, activeSection);
 
   return (
-    <header className="bg-background h-[95px] px-4 lg:px-8 sticky top-0 z-40 border-b border-border flex items-center">
+    <header className={`bg-background h-[95px] px-4 lg:px-8 sticky top-0 z-40 border-b border-border flex items-center ${mobileOnly ? "lg:hidden" : ""}`}>
       <div className="flex items-center justify-between w-full">
         <motion.h2
           key={displayTitle}

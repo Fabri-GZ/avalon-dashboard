@@ -10,8 +10,14 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useDashboardUI } from "@/contexts/DashboardUIContext";
+
+const SETTINGS_HREF = "/dashboard/settings";
 
 const UserMenu = ({ onLogout, theme, setTheme, profile }) => {
+  const router = useRouter();
+  const { confirmLeave } = useDashboardUI();
   const name = profile?.full_name || "Usuario";
   const email = profile?.email || "";
   const avatar = profile?.avatar_url;
@@ -38,9 +44,29 @@ const UserMenu = ({ onLogout, theme, setTheme, profile }) => {
           <ChevronsUpDown className="h-4 w-4 text-muted-foreground/50" />
         </div>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-56 rounded-xl border border-border/50 shadow-xl backdrop-blur-sm bg-background/95 p-2" align="end" side="top" sideOffset={8}>
+      <DropdownMenuContent
+        className="w-56 rounded-xl border border-border/50 shadow-xl backdrop-blur-sm bg-background/95 p-2"
+        align="end"
+        side="top"
+        sideOffset={8}
+        // Closing the menu returns the focus to its button, or to the dialog that
+        // one of its items opened.
+        onCloseAutoFocus={(e) => {
+          const dialogButton = document.querySelector("[aria-modal=true] [data-autofocus]");
+          if (!dialogButton) return;
+          e.preventDefault();
+          dialogButton.focus();
+        }}
+      >
         <DropdownMenuItem asChild className="flex gap-3 cursor-pointer p-3 rounded-lg data-highlighted:bg-muted data-highlighted:text-foreground transition-all ease-in duration-200">
-          <Link href="/dashboard/settings">
+          <Link
+            href={SETTINGS_HREF}
+            // Only for navigations in this tab: opening it in a new one loses nothing.
+            onNavigate={(e) => {
+              e.preventDefault();
+              confirmLeave(SETTINGS_HREF, () => router.push(SETTINGS_HREF));
+            }}
+          >
             <Settings className="w-4 h-4" />
             <span>Configuración</span>
           </Link>

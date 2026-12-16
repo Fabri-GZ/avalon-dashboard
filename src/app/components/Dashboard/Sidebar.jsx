@@ -2,7 +2,7 @@
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { RxDashboard } from "react-icons/rx";
-import { FiGlobe, FiDollarSign, FiMessageSquare, FiUser, FiShield, FiArrowLeft, FiShare2, FiBriefcase, FiClipboard, FiUsers, FiSettings, FiBarChart2 } from "react-icons/fi";
+import { FiGlobe, FiDollarSign, FiMessageSquare, FiUser, FiShield, FiArrowLeft, FiShare2, FiBriefcase, FiClipboard, FiUsers, FiSettings, FiBarChart2, FiPlus } from "react-icons/fi";
 import { LuSparkles, LuSun as Sun, LuMoon as Moon, LuSettings as Settings, LuLogOut as LogOut, LuUser as User, LuChevronsUpDown as ChevronsUpDown, LuCheck as Check, LuBuilding2 as Building2, LuChevronDown as ChevronDown } from "react-icons/lu";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
@@ -36,6 +36,7 @@ const iconMap = {
   FiUsers,
   FiSettings,
   FiBarChart2,
+  FiPlus,
   LuSparkles,
 };
 
@@ -260,7 +261,7 @@ const Sidebar = ({
   const router = useRouter();
   const pathname = usePathname();
   const { profile, clients, selectedClient, setSelectedClient, userRole, allowedSections, companyName } = useDashboardData();
-  const { sidebarOpen, setSidebarOpen, activeSection } = useDashboardUI();
+  const { sidebarOpen, setSidebarOpen, activeSection, confirmLeave } = useDashboardUI();
 
   const handleClientChange = (id) => {
     const c = clients.find((cl) => cl.id === id);
@@ -367,12 +368,20 @@ const Sidebar = ({
             />
           ) : (
             <div className="flex items-center gap-3">
-              <Image 
+              {/* The V of the mark is black on light and white on dark. */}
+              <Image
                 src="/logo-avalon.png"
                 alt="Avalon Logo"
                 width={40}
                 height={40}
-                className="object-contain"
+                className="object-contain dark:hidden"
+              />
+              <Image
+                src="/logo-avalon-dark.png"
+                alt="Avalon Logo"
+                width={40}
+                height={40}
+                className="hidden object-contain dark:block"
               />
               <div className="min-w-0">
                 <h1 className="text-xl font-semibold text-primary">{companyName ? 'Avalon One' : 'Avalon'}</h1>
@@ -426,7 +435,7 @@ const Sidebar = ({
                     pathname={pathname}
                     onNavigate={(href) => {
                       setSidebarOpen(false);
-                      router.push(href);
+                      confirmLeave(href, () => router.push(href));
                     }}
                   />
                 );
@@ -451,7 +460,7 @@ const Sidebar = ({
                   whileTap={{ scale: 0.98 }}
                   onClick={() => {
                     setSidebarOpen(false);
-                    if (item.href) router.push(item.href);
+                    if (item.href) confirmLeave(item.href, () => router.push(item.href));
                   }}
                   className={`relative group flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                     isActive
