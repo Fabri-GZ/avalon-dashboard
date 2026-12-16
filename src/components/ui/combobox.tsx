@@ -23,9 +23,10 @@ interface Props {
   /** Shown when nothing matches. Without it the list just closes. */
   emptyMessage?: string
   /** Hint under the options. */
-  footer?: string
+  footer?: React.ReactNode
   invalid?: boolean
   describedBy?: string
+  inputClassName?: string
 }
 
 /**
@@ -43,6 +44,7 @@ export function Combobox({
   footer,
   invalid = false,
   describedBy,
+  inputClassName,
 }: Props) {
   const matches = useMemo(() => {
     const q = foldText(query)
@@ -80,7 +82,7 @@ export function Combobox({
         placeholder={placeholder}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
-        className={cn(INPUT_CLASS, invalid && 'border-destructive')}
+        className={cn(INPUT_CLASS, inputClassName, invalid && 'border-destructive')}
       />
 
       {listOpen && (

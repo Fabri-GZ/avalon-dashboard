@@ -182,6 +182,7 @@ export const cardVariants = {
 };
 
 export const navigation = [
+  { id: 'linea_credito', name: 'Nuevo pedido', icon: 'FiPlus', href: '/dashboard/linea-credito/nuevo-pedido' },
   { id: 'overview',   name: 'Resumen',   icon: 'RxDashboard',     href: '/dashboard/overview' },
   { id: 'website',    name: 'Web',       icon: 'FiGlobe',          href: '/dashboard/website' },
   { id: 'ads',        name: 'Ads',       icon: 'FiDollarSign',     href: '/dashboard/ads' },
