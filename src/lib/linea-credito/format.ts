@@ -1,4 +1,5 @@
 import { formatThousandsInput } from '@/lib/paid-media/format'
+import { DEFAULT_TIMEZONE } from './options'
 
 const MAX_INTEGER_DIGITS = 12
 
@@ -38,11 +39,20 @@ export function amountToNumber(value: string): number {
   return Number(value.replace(',', '.'))
 }
 
-/** 1500.5, "ARS" -> "ARS 1.500,50". Whole amounts carry no decimals. */
-export function formatMoney(amount: number, currency: string): string {
+/** 1500.5 -> "1.500,50". Whole amounts carry no decimals. */
+function formatAmount(amount: number): string {
   const decimals = Number.isInteger(amount) ? 0 : 2
-  const number = amount.toLocaleString('es-AR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-  return `${currency} ${number}`
+  return amount.toLocaleString('es-AR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+}
+
+/** 1500.5, "ARS" -> "$1.500,50". Show the currency next to it: ARS and USD share the symbol. */
+export function formatAmountWithSymbol(amount: number, currency: string): string {
+  return `${currency === 'EUR' ? '€' : '$'}${formatAmount(amount)}`
+}
+
+/** 1500.5, "ARS" -> "$1.500,50 ARS" */
+export function formatMoney(amount: number, currency: string): string {
+  return `${formatAmountWithSymbol(amount, currency)} ${currency}`
 }
 
 export function parseCuitInput(raw: string): string {
@@ -52,4 +62,23 @@ export function parseCuitInput(raw: string): string {
 /** "30123456789" -> "30-12345678-9", also while it is being typed. */
 export function formatCuit(digits: string): string {
   return [digits.slice(0, 2), digits.slice(2, 10), digits.slice(10)].filter(Boolean).join('-')
+}
+
+/** 1500.5 -> "1500,5", the clean value of the amount input. */
+export function numberToAmount(amount: number): string {
+  return String(amount).replace('.', ',')
+}
+
+// en-GB on purpose: es-AR drops the leading zeros ("2/12").
+const DAY = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', timeZone: DEFAULT_TIMEZONE })
+const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: DEFAULT_TIMEZONE })
+
+/** "02/12", in Argentina. */
+export function formatDay(iso: string): string {
+  return DAY.format(new Date(iso))
+}
+
+/** "02/12 · 09:05", in Argentina. It names an order: there is no order number. */
+export function formatOrderDate(iso: string): string {
+  return `${formatDay(iso)} · ${TIME.format(new Date(iso))}`
 }
