@@ -1,8 +1,8 @@
 import { SectionKey, SECTIONS } from './sections';
 
-export type Role = 'admin_global' | 'client_user' | 'comercial' | 'pm' | 'cm' | 'paid_media';
+export type Role = 'admin_global' | 'client_user' | 'comercial' | 'pm' | 'cm' | 'paid_media' | 'lc_client';
 
-export const KNOWN_ROLES: Role[] = ['admin_global', 'client_user', 'comercial', 'pm', 'cm', 'paid_media'];
+export const KNOWN_ROLES: Role[] = ['admin_global', 'client_user', 'comercial', 'pm', 'cm', 'paid_media', 'lc_client'];
 
 // Only routes that require a specific section permission (gated routes).
 // Routes not listed here are allowed by default (e.g. /dashboard/account, /dashboard/settings).
@@ -18,6 +18,7 @@ export const ROUTE_SECTION_MAP: Array<{ prefix: string; section: SectionKey }> =
   { prefix: '/dashboard/agente-ia',  section: SECTIONS.AGENT_IA },
   { prefix: '/dashboard/reportes',   section: SECTIONS.REPORTES },
   { prefix: '/dashboard/paid-media', section: SECTIONS.PAID_MEDIA_CLIENTES },
+  { prefix: '/dashboard/linea-credito', section: SECTIONS.LINEA_CREDITO },
 ];
 
 export function requiredSectionFor(pathname: string): SectionKey | null {
@@ -33,6 +34,7 @@ export function defaultRouteForRole(role: Role): string {
     pm:           '/dashboard/pm',
     comercial:    '/dashboard/commercial',
     paid_media:   '/dashboard/reportes',
+    lc_client:    '/dashboard/linea-credito/nuevo-pedido',
   };
   return map[role] ?? '/dashboard/overview';
 }

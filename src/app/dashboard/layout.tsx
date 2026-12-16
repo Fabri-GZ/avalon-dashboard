@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/app/utils/supabase/server';
+import { supabaseAdmin } from '@/app/utils/supabase/admin';
 import { Role, DashboardContext, defaultRouteForRole, KNOWN_ROLES } from '@/lib/permissions';
 import { SectionKey } from '@/lib/sections';
 import { getPmUserConfig } from '@/lib/pm/user-config';
@@ -48,12 +49,23 @@ export default async function DashboardLayout({
     ? (await getPmUserConfig(user.id))?.projectGids ?? []
     : null;
 
+  // An lc_client has no read access to `clients` (the row holds internal
+  // fields), so the server reads only the name to show in the sidebar.
+  const companyName = role === 'lc_client' && profile.client_id
+    ? (await supabaseAdmin
+        .from('clients')
+        .select('company_name')
+        .eq('id', profile.client_id)
+        .maybeSingle()).data?.company_name ?? null
+    : null;
+
   return (
     <DashboardShell
       initialRole={role}
       initialAllowedSections={allowedSections}
       initialUserId={user.id}
       initialPmGids={initialPmGids}
+      companyName={companyName}
     >
       {children}
     </DashboardShell>

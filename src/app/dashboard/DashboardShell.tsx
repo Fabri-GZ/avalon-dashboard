@@ -20,6 +20,7 @@ interface DashboardShellProps {
   initialAllowedSections: string[];
   initialUserId: string;
   initialPmGids?: string[] | null;
+  companyName?: string | null;
 }
 
 function ShellInner({ children }: { children: React.ReactNode }) {
@@ -95,6 +96,7 @@ export default function DashboardShell({
   initialAllowedSections,
   initialUserId,
   initialPmGids,
+  companyName,
 }: DashboardShellProps) {
   return (
     <DashboardErrorBoundary>
@@ -103,6 +105,7 @@ export default function DashboardShell({
         initialAllowedSections={initialAllowedSections}
         initialUserId={initialUserId}
         initialPmGids={initialPmGids}
+        companyName={companyName}
       >
         <DashboardUIProvider>
           <ShellInner>{children}</ShellInner>

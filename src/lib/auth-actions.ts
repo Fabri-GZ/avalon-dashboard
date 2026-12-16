@@ -77,6 +77,17 @@ export async function completeOnboarding(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // Onboarding is only for client_user. It writes the role below, so any other
+  // user would lose theirs. The page is reachable by URL.
+  const { data: currentProfile, error: currentProfileError } = await supabase
+    .from("user_profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (currentProfileError) throw currentProfileError;
+  if (currentProfile && currentProfile.role !== "client_user") redirect("/dashboard");
+
   const companyName = formData.get("companyName") as string;
   const phone = formData.get("phone") as string;
   const industry = formData.get("industry") as string;

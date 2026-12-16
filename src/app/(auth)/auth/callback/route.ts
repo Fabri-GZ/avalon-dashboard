@@ -32,6 +32,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=user_not_found", request.url));
   }
 
+  // A user that already has a role other than client_user never goes through
+  // onboarding: completing it would turn them into a client_user.
+  const { data: currentProfile } = await supabase
+    .from('user_profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle();
+
+  if (currentProfile && currentProfile.role !== 'client_user') {
+    return NextResponse.redirect(new URL("/dashboard", request.url));
+  }
+
   const roleFromMetadata = user.user_metadata?.role as string | undefined;
 
   if (roleFromMetadata && INTERNAL_ROLES.includes(roleFromMetadata)) {

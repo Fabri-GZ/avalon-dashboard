@@ -12,6 +12,7 @@ export const SECTIONS = {
   AGENT_IA:      'agent_ia',
   REPORTES:      'reportes',
   PAID_MEDIA_CLIENTES: 'paid_media_clientes',
+  LINEA_CREDITO: 'linea_credito',
 } as const;
 
 export type SectionKey = typeof SECTIONS[keyof typeof SECTIONS];

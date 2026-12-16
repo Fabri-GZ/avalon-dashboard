@@ -10,6 +10,8 @@ interface DashboardDataProviderProps {
   initialAllowedSections: string[];
   initialUserId: string;
   initialPmGids?: string[] | null;
+  /** Company of an external Línea de Crédito client; null for every other role. */
+  companyName?: string | null;
 }
 
 const DashboardDataContext = createContext<any | null>(null);
@@ -20,6 +22,7 @@ export function DashboardDataProvider({
   initialAllowedSections,
   initialUserId,
   initialPmGids,
+  companyName = null,
 }: DashboardDataProviderProps) {
   const {
     clients,
@@ -46,6 +49,7 @@ export function DashboardDataProvider({
       role: userRole ?? initialRole,
       allowedSections: allowedSections ?? initialAllowedSections,
       userId: initialUserId,
+      companyName,
       clients,
       selectedClient,
       setSelectedClient,
@@ -61,6 +65,7 @@ export function DashboardDataProvider({
     [
       userRole,
       allowedSections,
+      companyName,
       clients,
       selectedClient,
       profile,

@@ -259,7 +259,7 @@ const Sidebar = ({
 }) => {
   const router = useRouter();
   const pathname = usePathname();
-  const { profile, clients, selectedClient, setSelectedClient, userRole, allowedSections } = useDashboardData();
+  const { profile, clients, selectedClient, setSelectedClient, userRole, allowedSections, companyName } = useDashboardData();
   const { sidebarOpen, setSidebarOpen, activeSection } = useDashboardUI();
 
   const handleClientChange = (id) => {
@@ -374,8 +374,11 @@ const Sidebar = ({
                 height={40}
                 className="object-contain"
               />
-              <div>
-                <h1 className="text-xl font-semibold text-primary">Avalon</h1>
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold text-primary">{companyName ? 'Avalon One' : 'Avalon'}</h1>
+                {companyName && (
+                  <p className="truncate text-sm text-muted-foreground">{companyName}</p>
+                )}
               </div>
             </div>
           )}
