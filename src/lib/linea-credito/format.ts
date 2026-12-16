@@ -7,14 +7,15 @@ const MAX_INTEGER_DIGITS = 12
  * decimals). Reading a decimal separator as a thousands one would multiply the
  * amount by 100, so each case has its own rule:
  *
- * - Typed: the dots already in the text are thousands separators. The comma, or
- *   a dot just typed at the end, starts the decimals.
- * - Pasted: "1.500.000" and "1,500" are whole amounts because they group by
- *   three. In any other case the last separator starts the decimals.
+ * - Typed: the dots already in the text are thousands separators. The comma
+ *   starts the decimals; without one, a dot just typed at the end does.
+ * - Pasted as the whole value: "1.500.000" and "1,500" are whole amounts because
+ *   they group by three. In any other case the last separator starts the decimals.
  */
 export function parseAmountInput(raw: string, pasted: boolean): string {
   const text = raw.replace(/[^\d.,]/g, '')
-  let decimalAt = text.endsWith('.') ? text.length - 1 : text.indexOf(',')
+  let decimalAt = text.indexOf(',')
+  if (decimalAt === -1 && text.endsWith('.')) decimalAt = text.length - 1
   if (pasted) {
     decimalAt = /^\d{1,3}([.,]\d{3})+$/.test(text) ? -1 : Math.max(text.lastIndexOf('.'), text.lastIndexOf(','))
   }
