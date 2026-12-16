@@ -208,7 +208,7 @@ export function ClientesView({
                           {group.accounts.length === 0 && <span className="text-muted-foreground">—</span>}
                           {/* Logos only, no account names: the detail sheet
                               lists each account. Platforms without a mark
-                              (TikTok, LinkedIn) keep the text badge. */}
+                              (LinkedIn) keep the text badge. */}
                           {group.accounts.map((account) => {
                             const title = `${account.name}${statusLabel(account.management_status) ? ` · ${statusLabel(account.management_status)}` : ''}`
                             return hasPlatformLogo(account.platform) ? (

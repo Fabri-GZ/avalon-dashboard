@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { toast } from 'react-toastify'
 import { LuCircleCheck as CircleCheck } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
+import { INPUT_CLASS, LABEL_CLASS } from '@/components/ui/form-styles'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createClientAction, updateClientAction, type ActionError, type ExistingClientInfo } from '@/app/actions/paid-media-actions'
 import type { ClientGroup, ClientStatus } from '@/lib/paid-media/types'
@@ -16,11 +17,6 @@ import { NameCombobox } from './NameCombobox'
 import { ToastCard, TOAST_CARD_OPTIONS } from './ToastCard'
 
 const UNSET = '__sin_definir__'
-
-const INPUT_CLASS =
-  'h-10 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50'
-
-const LABEL_CLASS = 'mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 
 // Same stacking fix as `AccountForm`: the form lives inside the z-[60] sheet.
 const SELECT_CONTENT_CLASS = 'z-[70] border-accent'

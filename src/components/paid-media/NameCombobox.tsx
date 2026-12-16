@@ -1,7 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useCombobox } from '@/hooks/useCombobox'
+import { INPUT_CLASS } from '@/components/ui/form-styles'
 import { normalizePersonName } from '@/lib/paid-media/names'
+import { foldText } from '@/lib/utils'
 import { LuCheck as Check, LuPlus as Plus, LuTriangleAlert as AlertTriangle } from 'react-icons/lu'
 
 // Combobox de texto libre con autocompletado sobre los valores que la página
@@ -16,13 +19,6 @@ import { LuCheck as Check, LuPlus as Plus, LuTriangleAlert as AlertTriangle } fr
 // acentos/mayúsculas/espacios, pero no idéntico) se MUESTRA con un aviso, no
 // se fusiona en silencio; y crear un valor nuevo es un ítem explícito de la
 // lista, distinguible de elegir uno existente.
-
-const norm = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .trim()
 
 // La única normalización que se aplica al guardar: trim + colapso de espacios
 // internos. Nunca case-folding ni quitar acentos — eso queda visible para la
@@ -52,13 +48,6 @@ export function NameCombobox({
   id,
 }: Props) {
   const [query, setQuery] = useState(value)
-  const [open, setOpen] = useState(false)
-  // -1 = nada resaltado: el input se comporta como un campo de texto común y
-  // Enter hace lo que siempre hizo (enviar el formulario). Solo cuando hay
-  // algo resaltado el combobox se queda con las teclas.
-  const [activeIndex, setActiveIndex] = useState(-1)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const listId = `${id ?? 'combobox'}-listbox`
 
   // Sync local `query` when the controlling `value` prop changes (e.g. the
   // form resets between "editar cuenta" targets), without the cascading
@@ -70,22 +59,14 @@ export function NameCombobox({
     setQuery(value)
   }
 
-  useEffect(() => {
-    function onClickOutside(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onClickOutside)
-    return () => document.removeEventListener('mousedown', onClickOutside)
-  }, [])
-
   const sortedNames = useMemo(
     () => Array.from(new Set(options.filter(Boolean))).sort((a, b) => a.localeCompare(b)),
     [options],
   )
 
-  const q = norm(query)
+  const q = foldText(query)
   const suggestions = useMemo(
-    () => (q ? sortedNames.filter((n) => norm(n).includes(q)) : sortedNames).slice(0, 8),
+    () => (q ? sortedNames.filter((n) => foldText(n).includes(q)) : sortedNames).slice(0, 8),
     [sortedNames, q],
   )
 
@@ -93,44 +74,32 @@ export function NameCombobox({
   const exactExisting = sortedNames.find((n) => n === normalizedTyped)
   const nearMatch =
     !exactExisting && normalizedTyped
-      ? sortedNames.find((n) => norm(n) === norm(normalizedTyped))
+      ? sortedNames.find((n) => foldText(n) === foldText(normalizedTyped))
       : undefined
   const canCreate = normalizedTyped.length > 0 && !exactExisting && !nearMatch
 
   // Lista navegable = sugerencias + (si aplica) el ítem de crear al final,
   // en el mismo orden en que se pintan. Un solo índice recorre las dos cosas.
   const navigableCount = suggestions.length + (canCreate ? 1 : 0)
+  const { open, setOpen, close, activeIndex, rootRef, listId, getInputProps, getOptionProps } = useCombobox({
+    id,
+    count: navigableCount,
+    optionsKey: `${suggestions.join(' ')}|${canCreate}`,
+    onCommit: commitIndex,
+  })
   const listOpen = open && navigableCount > 0
-
-  // El resaltado se descarta cuando cambia lo que hay debajo: si el usuario
-  // sigue escribiendo, el ítem 2 de la lista anterior no es el ítem 2 de esta.
-  const [prevSuggestionKey, setPrevSuggestionKey] = useState('')
-  const suggestionKey = `${suggestions.join(' ')}|${canCreate}`
-  if (suggestionKey !== prevSuggestionKey) {
-    setPrevSuggestionKey(suggestionKey)
-    setActiveIndex(-1)
-  }
-
-  // El ítem resaltado se mantiene a la vista: la lista scrollea a los 56 de
-  // alto y con el teclado no hay puntero que arrastre el scroll.
-  useEffect(() => {
-    if (activeIndex < 0) return
-    document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: 'nearest' })
-  }, [activeIndex, listId])
 
   function selectExisting(name: string) {
     setQuery(name)
     onChange(name)
-    setOpen(false)
-    setActiveIndex(-1)
+    close()
   }
 
   function createNew() {
     if (!canCreate) return
     setQuery(normalizedTyped)
     onChange(normalizedTyped)
-    setOpen(false)
-    setActiveIndex(-1)
+    close()
   }
 
   function commitIndex(i: number) {
@@ -138,62 +107,17 @@ export function NameCombobox({
     else createNew()
   }
 
-  /**
-   * Solo se interceptan las teclas de navegación. Cualquier otra —letras,
-   * números, borrar, pegar— cae al comportamiento normal del input, así que
-   * escribir nunca deja de funcionar por tener la lista abierta.
-   *
-   * `preventDefault` en las flechas es lo que separa las dos intenciones:
-   * sin él, la flecha además manda el cursor al principio o al final del
-   * texto, y se ven las dos cosas moverse a la vez.
-   */
-  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Escape') {
-      setOpen(false)
-      setActiveIndex(-1)
-      return
-    }
-
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (!open) {
-        setOpen(true)
-        return
-      }
-      if (navigableCount === 0) return
-      e.preventDefault()
-      const step = e.key === 'ArrowDown' ? 1 : -1
-      // Arranca en el primero al bajar y en el último al subir; después da la
-      // vuelta, que es lo que hacen los Select de Radix del mismo formulario.
-      setActiveIndex((i) => (i === -1 ? (step === 1 ? 0 : navigableCount - 1) : (i + step + navigableCount) % navigableCount))
-      return
-    }
-
-    if (e.key === 'Enter' && activeIndex >= 0) {
-      // Sin esto, Enter envía el formulario en vez de elegir la opción.
-      e.preventDefault()
-      commitIndex(activeIndex)
-    }
-  }
-
   return (
     <div ref={rootRef} className="relative">
       <input
-        id={id}
+        {...getInputProps(listOpen)}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value)
           setOpen(true)
         }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={onKeyDown}
         placeholder={placeholder}
-        autoComplete="off"
-        role="combobox"
-        aria-expanded={listOpen}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
-        className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+        className={INPUT_CLASS}
       />
 
       {nearMatch && (
@@ -225,15 +149,13 @@ export function NameCombobox({
           {suggestions.map((name, i) => (
             <button
               key={name}
-              id={`${listId}-${i}`}
+              {...getOptionProps(i)}
               role="option"
               aria-selected={name === value}
-              type="button"
               onClick={() => selectExisting(name)}
               // El resaltado del teclado usa el mismo `bg-secondary` que el
               // hover del mouse, así que los dos modos de recorrer la lista se
               // ven igual y no hay que aprender dos lenguajes visuales.
-              onMouseEnter={() => setActiveIndex(i)}
               className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-secondary ${
                 i === activeIndex ? 'bg-secondary' : ''
               } ${name === value ? 'font-medium' : ''}`}
@@ -245,12 +167,10 @@ export function NameCombobox({
 
           {canCreate && (
             <button
-              id={`${listId}-${suggestions.length}`}
+              {...getOptionProps(suggestions.length)}
               role="option"
               aria-selected={false}
-              type="button"
               onClick={createNew}
-              onMouseEnter={() => setActiveIndex(suggestions.length)}
               className={`mt-0.5 flex w-full items-center gap-2 rounded-md border-t border-border px-3 py-2 text-left text-sm font-medium text-primary hover:bg-primary/5 ${
                 suggestions.length === activeIndex ? 'bg-primary/5' : ''
               }`}

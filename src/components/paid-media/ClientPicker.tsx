@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { LuCheck as Check, LuPlus as Plus } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
+import { INPUT_CLASS, LABEL_CLASS } from '@/components/ui/form-styles'
 import { createClientAction, type ExistingClientInfo } from '@/app/actions/paid-media-actions'
 import { normalizePersonName } from '@/lib/paid-media/names'
 import { isValidEmail, normalizeEmail } from '@/lib/paid-media/emails'
@@ -25,11 +26,6 @@ const norm = (s: string) =>
     .trim()
 
 const collapse = (s: string) => s.trim().replace(/\s+/g, ' ')
-
-const INPUT_CLASS =
-  'h-10 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15'
-
-const LABEL_CLASS = 'mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 
 interface Props {
   /** Active clients. Ids are committed; names are display only. */

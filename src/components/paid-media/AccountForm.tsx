@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'react-toastify'
 import { LuCircleAlert as CircleAlert, LuCircleCheck as CircleCheck, LuTrash2 as Trash2 } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
+import { INPUT_CLASS } from '@/components/ui/form-styles'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { ClientPicker } from './ClientPicker'
@@ -26,9 +27,6 @@ import { SWITCH_PLATFORMS } from '@/lib/paid-media/platform'
 import { PLATFORM_LABEL, PRIMARY_OBJECTIVE_OPTIONS, type AdAccountRow, type ClientOption, type Currency, type FundingMethodOption, type ManagementStatus, type Platform } from '@/lib/paid-media/types'
 
 const UNSET = '__sin_definir__'
-
-const INPUT_CLASS =
-  'h-10 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none transition-colors focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-50'
 
 // El formulario vive dentro de `SheetShell`, que es `z-[60]`. Radix portalea
 // el desplegable a `document.body`, así que el z-index por defecto de
