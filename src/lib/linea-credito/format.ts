@@ -73,12 +73,20 @@ export function numberToAmount(amount: number): string {
 const DAY = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', timeZone: DEFAULT_TIMEZONE })
 const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: DEFAULT_TIMEZONE })
 
+const YEAR = new Intl.DateTimeFormat('en-GB', { year: '2-digit', timeZone: DEFAULT_TIMEZONE })
+
 /** "02/12", in Argentina. */
 export function formatDay(iso: string): string {
   return DAY.format(new Date(iso))
 }
 
-/** "02/12 · 09:05", in Argentina. It names an order: there is no order number. */
+/**
+ * "02/12 · 09:05", in Argentina. It names an order: there is no order number.
+ * Orders of other years carry it too ("02/12/25 · 09:05").
+ */
 export function formatOrderDate(iso: string): string {
-  return `${formatDay(iso)} · ${TIME.format(new Date(iso))}`
+  const date = new Date(iso)
+  const year = YEAR.format(date)
+  const day = year === YEAR.format(new Date()) ? DAY.format(date) : `${DAY.format(date)}/${year}`
+  return `${day} · ${TIME.format(date)}`
 }

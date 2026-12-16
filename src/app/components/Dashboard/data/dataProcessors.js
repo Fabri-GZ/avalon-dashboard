@@ -182,7 +182,9 @@ export const cardVariants = {
 };
 
 export const navigation = [
-  { id: 'linea_credito', name: 'Nuevo pedido', icon: 'FiPlus', href: '/dashboard/linea-credito/nuevo-pedido' },
+  // Two items of one section: `section` is the RBAC key when it is not the `id`.
+  { id: 'lc-nuevo-pedido', section: 'linea_credito', name: 'Nuevo pedido', icon: 'FiPlus', href: '/dashboard/linea-credito/nuevo-pedido' },
+  { id: 'lc-mis-pedidos', section: 'linea_credito', name: 'Mis pedidos', icon: 'FiList', href: '/dashboard/linea-credito/mis-pedidos' },
   { id: 'overview',   name: 'Resumen',   icon: 'RxDashboard',     href: '/dashboard/overview' },
   { id: 'website',    name: 'Web',       icon: 'FiGlobe',          href: '/dashboard/website' },
   { id: 'ads',        name: 'Ads',       icon: 'FiDollarSign',     href: '/dashboard/ads' },

@@ -1,6 +1,8 @@
+import Link from 'next/link'
 import { LuCheck as Check } from 'react-icons/lu'
 import { Button } from '@/components/ui/button'
 import { formatOrderDate } from '@/lib/linea-credito/format'
+import { MY_ORDERS_HREF } from '@/lib/linea-credito/routes'
 
 interface Props {
   sentAt: string
@@ -18,11 +20,16 @@ export function OrderSent({ sentAt, onNewOrder }: Props) {
         Pedido del {formatOrderDate(sentAt)} enviado
       </h1>
       <p className="text-[15px] leading-relaxed text-muted-foreground">
-        Lo revisa el equipo de Avalon y te pasa los datos de pago.
+        Lo revisa el equipo de Avalon y te pasa los datos de pago. Vas a ver cada cambio de estado en Mis pedidos.
       </p>
-      <Button type="button" className="mt-3 h-12 rounded-xl px-6 font-semibold" onClick={onNewOrder}>
-        Hacer otro pedido
-      </Button>
+      <div className="mt-3 flex gap-3 max-sm:w-full max-sm:flex-col">
+        <Button asChild className="h-12 rounded-xl px-6 font-semibold">
+          <Link href={MY_ORDERS_HREF}>Ver mis pedidos</Link>
+        </Button>
+        <Button type="button" variant="outline" className="h-12 rounded-xl border-border px-[18px]" onClick={onNewOrder}>
+          Hacer otro pedido
+        </Button>
+      </div>
     </div>
   )
 }

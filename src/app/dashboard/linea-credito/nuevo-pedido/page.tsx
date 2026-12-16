@@ -15,7 +15,7 @@ export default async function NuevoPedidoPage({ searchParams }: PageProps) {
   const [supabase, { operacion }] = await Promise.all([createClient(), searchParams])
   const initialOperation = OPERATIONS.find((o) => o.value === operacion)?.value ?? 'carga'
 
-  const [accountsRes, billingRes, loadsRes] = await Promise.all([
+  const [accountsRes, billingRes, loadsRes, pendingRes] = await Promise.all([
     supabase
       .from('lc_ad_accounts')
       .select('id, platform, external_account_id, name, business_manager_id, timezone, currency, default_billing_entity_id')
@@ -33,11 +33,19 @@ export default async function NuevoPedidoPage({ searchParams }: PageProps) {
       .neq('lc_orders.status', 'cancelado')
       .order('created_at', { ascending: false })
       .limit(500),
+    supabase
+      .from('lc_orders')
+      .select('created_at, status')
+      .in('status', ['pendiente', 'pagado'])
+      .order('created_at', { ascending: false })
+      .limit(1),
   ])
 
   // An empty list would tell the client they have no accounts: show the error page.
-  const error = accountsRes.error ?? billingRes.error ?? loadsRes.error
+  const error = accountsRes.error ?? billingRes.error ?? loadsRes.error ?? pendingRes.error
   if (error) throw new Error(`[linea-credito] ${error.message}`)
+
+  const [pending] = pendingRes.data ?? []
 
   const loads = new Map<string, LcAccount['lastLoads']>()
   for (const item of loadsRes.data ?? []) {
@@ -66,9 +74,10 @@ export default async function NuevoPedidoPage({ searchParams }: PageProps) {
   }))
 
   return (
-    // Covers the padding and background of the shell: the cards sit on the page color.
-    <div className="-m-4 flex min-h-[calc(100dvh-95px)] flex-col bg-background px-4 text-foreground pt-6 lg:-m-6 lg:min-h-dvh lg:px-12 lg:pt-10">
-      <OrderView catalog={{ accounts, billingEntities }} initialOperation={initialOperation} />
-    </div>
+    <OrderView
+      catalog={{ accounts, billingEntities }}
+      initialOperation={initialOperation}
+      orderInProgress={pending ? { sentAt: pending.created_at, status: pending.status } : null}
+    />
   )
 }

@@ -1,12 +1,15 @@
 import { Fragment } from 'react'
-import { LuArrowRight as ArrowRight } from 'react-icons/lu'
-import { amountToNumber, formatAmountWithSymbol, formatCuit } from '@/lib/linea-credito/format'
-import { OPERATION_LABEL, type Operation } from '@/lib/linea-credito/options'
-import { findAccount, lineCurrency, type OrderCatalog, type OrderLine } from '@/lib/linea-credito/order'
+import { formatCuit } from '@/lib/linea-credito/format'
+import { OPERATION_LABEL } from '@/lib/linea-credito/options'
+import {
+  findAccount,
+  formatSignedAmount,
+  toMovement,
+  type OrderCatalog,
+  type OrderLine,
+} from '@/lib/linea-credito/order'
+import { MovementTitle } from './MovementTitle'
 import { PlatformTile } from './PlatformTile'
-
-// A traspaso moves money between two accounts of the client: nothing comes in or out.
-const SIGN: Record<Operation, string> = { carga: '+', alta_y_carga: '+', quita_saldo: '−', traspaso: '' }
 
 interface Props {
   catalog: OrderCatalog
@@ -29,17 +32,6 @@ export function OrderReview({ catalog, lines, notes }: Props) {
         {lines.map((line, i) => {
           const account = findAccount(catalog, line.accountId)
           const isNew = line.operation === 'alta_y_carga'
-          const title = isNew
-            ? `${line.newAccount.name.trim()} (nueva)`
-            : line.operation === 'traspaso'
-              ? (
-                  <>
-                    {account?.name}
-                    <ArrowRight role="img" aria-label="hacia" className="mx-1.5 inline size-4 align-[-2px] text-muted-foreground" />
-                    {findAccount(catalog, line.destinationId)?.name}
-                  </>
-                )
-              : account?.name
           const details = [
             OPERATION_LABEL[line.operation],
             line.billing.legalName.trim(),
@@ -49,7 +41,7 @@ export function OrderReview({ catalog, lines, notes }: Props) {
             line.detail.trim(),
             !isNew && line.removeBusinessManager && 'eliminar BM',
           ].filter(Boolean)
-          const currency = lineCurrency(catalog, line)
+          const movement = toMovement(catalog, line)
           return (
             <li key={line.key} className="col-span-full grid grid-cols-subgrid items-center gap-x-4 gap-y-2 py-[18px]">
               <span className="font-unbounded text-[13px] font-bold text-muted-foreground">
@@ -57,7 +49,13 @@ export function OrderReview({ catalog, lines, notes }: Props) {
               </span>
               <PlatformTile platform={isNew ? line.newAccount.platform : (account?.platform ?? 'meta')} size="sm" />
               <div className="max-sm:col-span-2">
-                <p className="break-words text-[15px] font-semibold">{title}</p>
+                <p className="break-words text-[15px] font-semibold">
+                  <MovementTitle
+                    operation={line.operation}
+                    accountName={isNew ? line.newAccount.name.trim() : (account?.name ?? '')}
+                    destinationName={findAccount(catalog, line.destinationId)?.name}
+                  />
+                </p>
                 <p className="mt-0.5 break-words text-[13px] text-muted-foreground">
                   {details.map((detail, index) => (
                     <Fragment key={index}>
@@ -68,10 +66,9 @@ export function OrderReview({ catalog, lines, notes }: Props) {
                 </p>
               </div>
               <span className="text-right text-[17px] font-semibold tabular-nums max-sm:col-span-3 max-sm:col-start-1">
-                {SIGN[line.operation]}
-                {formatAmountWithSymbol(amountToNumber(line.amount), currency)}
+                {formatSignedAmount(movement)}
               </span>
-              <span className="-ml-2 text-[13px] font-medium text-muted-foreground">{currency}</span>
+              <span className="-ml-2 text-[13px] font-medium text-muted-foreground">{movement.currency}</span>
             </li>
           )
         })}

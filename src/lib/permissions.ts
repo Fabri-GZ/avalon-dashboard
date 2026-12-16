@@ -1,3 +1,4 @@
+import { NEW_ORDER_HREF } from './linea-credito/routes';
 import { SectionKey, SECTIONS } from './sections';
 
 export type Role = 'admin_global' | 'client_user' | 'comercial' | 'pm' | 'cm' | 'paid_media' | 'lc_client';
@@ -34,7 +35,7 @@ export function defaultRouteForRole(role: Role): string {
     pm:           '/dashboard/pm',
     comercial:    '/dashboard/commercial',
     paid_media:   '/dashboard/reportes',
-    lc_client:    '/dashboard/linea-credito/nuevo-pedido',
+    lc_client:    NEW_ORDER_HREF,
   };
   return map[role] ?? '/dashboard/overview';
 }

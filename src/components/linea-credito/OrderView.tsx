@@ -7,14 +7,17 @@ import { submitOrderAction, type SubmitOrderError } from '@/app/actions/linea-cr
 import { Textarea } from '@/components/ui/textarea'
 import { useDashboardData } from '@/contexts/DashboardDataContext'
 import { useDashboardUI } from '@/contexts/DashboardUIContext'
+import { replaceSearchParam } from '@/lib/url'
 import { cn } from '@/lib/utils'
 import { clearOrderDraft, isEmptyDraft, readOrderDraft, saveOrderDraft } from '@/lib/linea-credito/draft'
 import { numberToAmount } from '@/lib/linea-credito/format'
 import type { Operation } from '@/lib/linea-credito/options'
+import type { OrderInProgress } from '@/lib/linea-credito/orders'
 import {
   createLine,
-  toOrderItem,
   orderTotals,
+  toMovement,
+  toOrderItem,
   validateLine,
   type OrderCatalog,
   type OrderLine,
@@ -22,6 +25,7 @@ import {
 import { FIELD_LABEL_CLASS } from './Field'
 import { LeaveOrderModal, type LeaveReason } from './LeaveOrderModal'
 import { OrderContextPanel } from './OrderContextPanel'
+import { OrderInProgressCard } from './OrderInProgressCard'
 import { OrderLineCard } from './OrderLineCard'
 import { OrderReview } from './OrderReview'
 import { OrderSent } from './OrderSent'
@@ -38,10 +42,12 @@ interface Props {
   catalog: OrderCatalog
   /** Tab of the first card, from `?operacion=`. An unsent order wins over it. */
   initialOperation: Operation
+  /** The latest order still not loaded, if any. */
+  orderInProgress: OrderInProgress | null
 }
 
 /** "Nuevo pedido": one card per account, a review on the same page and the thank-you. */
-export function OrderView({ catalog, initialOperation }: Props) {
+export function OrderView({ catalog, initialOperation, orderInProgress }: Props) {
   const router = useRouter()
   const pathname = usePathname()
   const { userId } = useDashboardData()
@@ -67,14 +73,10 @@ export function OrderView({ catalog, initialOperation }: Props) {
   const focusedIndex = Math.max(0, lines.findIndex((l) => l.key === focusedKey))
   const focusedLine = lines[focusedIndex]
 
-  // The address names the tab of the focused card. `replaceState` and not the
-  // router: the page must not be requested again on every change.
+  // The address names the tab of the focused card.
   const { operation } = focusedLine
   useEffect(() => {
-    const url = new URL(window.location.href)
-    if (operation === 'carga') url.searchParams.delete('operacion')
-    else url.searchParams.set('operacion', operation)
-    window.history.replaceState(null, '', url)
+    replaceSearchParam('operacion', operation === 'carga' ? null : operation)
   }, [operation])
 
   function startOver() {
@@ -224,6 +226,7 @@ export function OrderView({ catalog, initialOperation }: Props) {
             number={focusedIndex + 1}
             onRepeatAmount={(amount) => changeLine(focusedLine.key, { amount: numberToAmount(amount) })}
           />
+          {orderInProgress && <OrderInProgressCard order={orderInProgress} />}
         </aside>
       </div>
 
@@ -231,7 +234,7 @@ export function OrderView({ catalog, initialOperation }: Props) {
 
       <OrderSummaryBar
         lineCount={lines.length}
-        totals={orderTotals(catalog, lines)}
+        totals={orderTotals(lines.map((line) => toMovement(catalog, line)))}
         linesWithErrors={!reviewing && showErrors ? linesWithErrors : 0}
         reviewing={reviewing}
         sending={sending}

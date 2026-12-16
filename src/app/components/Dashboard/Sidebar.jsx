@@ -2,7 +2,7 @@
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
 import { RxDashboard } from "react-icons/rx";
-import { FiGlobe, FiDollarSign, FiMessageSquare, FiUser, FiShield, FiArrowLeft, FiShare2, FiBriefcase, FiClipboard, FiUsers, FiSettings, FiBarChart2, FiPlus } from "react-icons/fi";
+import { FiGlobe, FiDollarSign, FiMessageSquare, FiUser, FiShield, FiArrowLeft, FiShare2, FiBriefcase, FiClipboard, FiUsers, FiSettings, FiBarChart2, FiPlus, FiList } from "react-icons/fi";
 import { LuSparkles, LuSun as Sun, LuMoon as Moon, LuSettings as Settings, LuLogOut as LogOut, LuUser as User, LuChevronsUpDown as ChevronsUpDown, LuCheck as Check, LuBuilding2 as Building2, LuChevronDown as ChevronDown } from "react-icons/lu";
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,7 @@ const iconMap = {
   FiSettings,
   FiBarChart2,
   FiPlus,
+  FiList,
   LuSparkles,
 };
 
@@ -402,7 +403,7 @@ const Sidebar = ({
                 ]
               : (allowedSections
                   ? dashboardNavigation
-                      .filter(item => allowedSections.includes(item.id))
+                      .filter(item => allowedSections.includes(item.section ?? item.id))
                       // Top-level filtering above only gates the group itself
                       // (e.g. 'reportes'); children are never filtered by the
                       // line above. Without this, an unfinished child route

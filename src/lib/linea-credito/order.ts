@@ -1,7 +1,7 @@
 // State and rules of the order form, without UI: one draft line per account.
 
 import { foldText } from '@/lib/utils'
-import { amountToNumber } from './format'
+import { amountToNumber, formatAmountWithSymbol } from './format'
 import { DEFAULT_TIMEZONE, type Operation, type Platform, type VatCondition } from './options'
 
 export interface LcAccount {
@@ -141,6 +141,25 @@ export function validateLine(catalog: OrderCatalog, line: OrderLine): LineErrors
   return errors
 }
 
+/** What an order moves in one account, typed in the form or already saved. */
+export interface Movement {
+  operation: Operation
+  currency: string
+  amount: number
+}
+
+export function toMovement(catalog: OrderCatalog, line: OrderLine): Movement {
+  return { operation: line.operation, currency: lineCurrency(catalog, line), amount: amountToNumber(line.amount) }
+}
+
+// A traspaso moves money between two accounts of the client: nothing comes in or out.
+const SIGN: Record<Operation, string> = { carga: '+', alta_y_carga: '+', quita_saldo: '−', traspaso: '' }
+
+/** "+$1.500", "−$1.500". Show the currency next to it. */
+export function formatSignedAmount({ operation, currency, amount }: Movement): string {
+  return `${SIGN[operation]}${formatAmountWithSymbol(amount, currency)}`
+}
+
 export interface OrderTotal {
   label: string
   amounts: { currency: string; amount: number }[]
@@ -153,14 +172,12 @@ const TOTALS: { label: string; operations: Operation[] }[] = [
 ]
 
 /** Totals per kind of movement and currency. Only "A cargar" shows without amounts. */
-export function orderTotals(catalog: OrderCatalog, lines: OrderLine[]): OrderTotal[] {
+export function orderTotals(movements: Movement[]): OrderTotal[] {
   return TOTALS.map(({ label, operations }) => {
     // Added in cents: decimals such as 0.1 + 0.2 are not exact.
     const cents = new Map<string, number>()
-    for (const line of lines) {
-      const currency = lineCurrency(catalog, line)
-      const amount = amountToNumber(line.amount)
-      if (!operations.includes(line.operation) || !currency || !(amount > 0)) continue
+    for (const { operation, currency, amount } of movements) {
+      if (!operations.includes(operation) || !currency || !(amount > 0)) continue
       cents.set(currency, (cents.get(currency) ?? 0) + Math.round(amount * 100))
     }
     const amounts = Array.from(cents, ([currency, total]) => ({ currency, amount: total / 100 })).sort((a, b) =>
