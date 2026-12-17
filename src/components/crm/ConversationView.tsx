@@ -56,7 +56,9 @@ export function ConversationView({
 
       <div className="grid flex-1 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-3">
         <div className="flex flex-col gap-3 lg:col-span-1">
-          <LeadInfoPanel lead={lead} />
+          {/* The panel keeps the stage in local state for the optimistic update, so it
+              is remounted when the server stage changes (e.g. after a hand-off). */}
+          <LeadInfoPanel key={`${lead.session_id}-${lead.stage}`} lead={lead} />
           <ActionButtons
             sessionId={lead.session_id}
             stage={lead.stage}
