@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { requireProfile } from '@/lib/auth/require-profile'
 
 export async function POST(req: NextRequest) {
+  const access = await requireProfile()
+  if (access.ok === false) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
+  }
+  if (access.role !== 'pm' && access.role !== 'admin_global') {
+    return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
+  }
+
   let body: { client_id?: string; brief_id?: string | null }
 
   try {
@@ -13,6 +22,17 @@ export async function POST(req: NextRequest) {
 
   if (!client_id) {
     return NextResponse.json({ error: 'client_id requerido' }, { status: 400 })
+  }
+
+  // RLS on pm_clients decides if this user can see the project.
+  const { data: project, error: projectError } = await access.supabase
+    .from('pm_clients')
+    .select('id')
+    .eq('id', client_id)
+    .maybeSingle()
+
+  if (projectError || !project) {
+    return NextResponse.json({ error: 'Proyecto no encontrado' }, { status: 404 })
   }
 
   const webhookUrl = process.env.N8N_REPORT_WEBHOOK_URL
