@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireProfile } from '@/lib/auth/require-profile'
+import { postToN8n } from '@/lib/reportes/dispatch'
 import { SECTIONS } from '@/lib/sections'
 import { supabaseAdmin } from '@/app/utils/supabase/admin'
 import { KNOWN_DEPARTMENTS, type Department, type TrendResponse } from '@/lib/agente-ia/types'
@@ -119,29 +120,13 @@ export async function POST(req: NextRequest) {
 
   // Dispara n8n esperando SOLO el ack 202 (no el resultado). n8n responde al
   // toque vía "Respond to Webhook" temprano y sigue procesando en background.
-  try {
-    const n8nRes = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, jobId: job.id }),
-      signal: AbortSignal.timeout(10_000),
-    })
-
-    if (!n8nRes.ok) {
-      console.error('[agente-ia/chat] n8n ack no-ok:', n8nRes.status)
-      await supabaseAdmin
-        .from('agent_jobs')
-        .update({ status: 'error', error: `n8n ${n8nRes.status}`, updated_at: new Date().toISOString() })
-        .eq('id', job.id)
-      return NextResponse.json({ error: `Error en n8n: ${n8nRes.status}` }, { status: 502 })
-    }
-  } catch (err) {
-    // No pudimos ni despachar el job → lo marcamos error al toque (sin esperar
-    // el TTL del front). El TTL cubre el caso "n8n recibió pero murió después".
-    console.error('[agente-ia/chat] n8n dispatch error:', err)
+  // Si no se pudo despachar, el job pasa a error al toque, sin esperar el TTL del
+  // front. El TTL cubre el caso "n8n recibió pero murió después".
+  const dispatched = await postToN8n(webhookUrl, { ...body, jobId: job.id })
+  if (dispatched.ok === false) {
     await supabaseAdmin
       .from('agent_jobs')
-      .update({ status: 'error', error: 'No se pudo despachar a n8n', updated_at: new Date().toISOString() })
+      .update({ status: 'error', error: dispatched.error, updated_at: new Date().toISOString() })
       .eq('id', job.id)
     return NextResponse.json({ error: 'No se pudo iniciar el agente' }, { status: 502 })
   }
