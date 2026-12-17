@@ -2,6 +2,7 @@
 
 import { createClient } from '@/app/utils/supabase/server'
 import { resolveClientId } from '@/lib/crm/resolveClientId'
+import { postToN8nForJson } from '@/lib/reportes/dispatch'
 import type { LeadDetails, Stage } from '@/lib/crm/types'
 
 type UpdateStageError = 'protected_stage' | 'lead_not_found' | 'unauthorized' | 'db_error'
@@ -62,20 +63,11 @@ export async function deriveLeadAction(
   const clientKey = client?.client_key ?? ''
   const details = (lead as unknown as LeadForDerive).details ?? {}
 
-  try {
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ client_key: clientKey, session_id: sessionId, details }),
-    })
-
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}))
-      return { success: false, error: (body as { error?: string }).error ?? 'webhook_failed' }
-    }
-
-    return { success: true }
-  } catch {
-    return { success: false, error: 'network_error' }
+  const res = await postToN8nForJson(webhookUrl, { client_key: clientKey, session_id: sessionId, details })
+  if (res.ok === false) return { success: false, error: `${res.reason}_error` }
+  if (res.status < 200 || res.status >= 300) {
+    return { success: false, error: (res.body as { error?: string } | null)?.error ?? 'webhook_failed' }
   }
+
+  return { success: true }
 }
