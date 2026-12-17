@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
+import { requireProfile } from '@/lib/auth/require-profile';
 
 export async function POST(request: Request) {
   try {
+    const access = await requireProfile();
+    if (access.ok === false) {
+      return NextResponse.json({ success: false, error: access.error }, { status: access.status });
+    }
+
     const body = await request.json();
     const { clientId, action } = body;
 
@@ -10,6 +16,11 @@ export async function POST(request: Request) {
         { success: false, error: 'Missing clientId' },
         { status: 400 }
       );
+    }
+
+    const ownClient = access.role === 'client_user' && access.clientId === clientId;
+    if (access.role !== 'admin_global' && !ownClient) {
+      return NextResponse.json({ success: false, error: 'Sin permisos' }, { status: 403 });
     }
 
     const n8nUrl = 'https://gersontem.app.n8n.cloud/webhook/offboarding';

@@ -42,12 +42,28 @@ export async function POST(request: Request) {
     const redirectTo = `${baseUrl}/auth/callback`;
 
     const { data, error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
-      data: { role },
       redirectTo,
     });
 
     if (inviteError) {
       return NextResponse.json({ error: inviteError.message }, { status: 400 });
+    }
+
+    // The role is stored here and not in the user metadata, which the invited
+    // user could edit. Without a profile they would enter as client_user, so a
+    // failure undoes the invitation.
+    const { error: newProfileError } = await supabaseAdmin.from("user_profiles").insert({
+      id: data.user.id,
+      role,
+      client_id: null,
+      email,
+      full_name: email,
+    });
+
+    if (newProfileError) {
+      console.error("Error creating the invited profile:", newProfileError);
+      await supabaseAdmin.auth.admin.deleteUser(data.user.id);
+      return NextResponse.json({ error: "Could not create the user profile" }, { status: 500 });
     }
 
     return NextResponse.json({ success: true, userId: data.user.id });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/app/utils/supabase/server'
+import { requireProfile } from '@/lib/auth/require-profile'
+import { SECTIONS } from '@/lib/sections'
 import { supabaseAdmin } from '@/app/utils/supabase/admin'
 import { KNOWN_DEPARTMENTS, type Department, type TrendResponse } from '@/lib/agente-ia/types'
 
@@ -54,13 +55,21 @@ export async function POST(req: NextRequest) {
 
   // Sección interna: requiere sesión. El user_id ancla el RLS con el que el
   // front pollea el job (solo ve los suyos).
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const access = await requireProfile()
+  if (access.ok === false) {
+    return NextResponse.json({ error: access.error }, { status: access.status })
+  }
 
-  if (!user) {
-    return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
+  // Same permission the middleware checks for the page.
+  const { data: permission, error: permissionError } = await access.supabase
+    .from('section_permissions')
+    .select('section_key')
+    .eq('role', access.role)
+    .eq('section_key', SECTIONS.AGENT_IA)
+    .maybeSingle()
+
+  if (permissionError || !permission) {
+    return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
   }
 
   const webhookUrl = process.env.N8N_AGENT_WEBHOOK_URL
@@ -73,7 +82,7 @@ export async function POST(req: NextRequest) {
       .insert({
         session_id: sessionId,
         department,
-        user_id: user.id,
+        user_id: access.userId,
         request: { message },
         status: 'done',
         result: MOCK_FIXTURE,
@@ -97,7 +106,7 @@ export async function POST(req: NextRequest) {
     .insert({
       session_id: sessionId,
       department,
-      user_id: user.id,
+      user_id: access.userId,
       request: { message },
     })
     .select('id')
